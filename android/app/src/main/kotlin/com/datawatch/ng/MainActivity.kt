@@ -1,4 +1,4 @@
-package your.package.name
+package com.datawatch.ng
 
 import io.flutter.embedding.android.FlutterActivity
 
