@@ -13,9 +13,9 @@ class DataWatchApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       title: 'DataWatch Nigeria',
       theme: ThemeData.dark().copyWith(
-        scaffoldBackgroundColor: const Color(0xFF0A0F0D),
-        primaryColor: const Color(0xFF00E676),
-        cardColor: const Color(0xFF141B18),
+        scaffoldBackgroundColor: const Color(0xFF0B1220),
+        primaryColor: const Color(0xFF16C7B5),
+        cardColor: const Color(0xFF151F30),
       ),
       home: const HomeScreen(),
     );
@@ -165,10 +165,10 @@ class _HomeScreenState extends State<HomeScreen> {
     final tabs = ['Dashboard', 'Live', 'Apps', 'Call', 'Calculator', 'Settings'];
     return Scaffold(
       appBar: AppBar(
-        backgroundColor: const Color(0xFF0A0F0D),
+        backgroundColor: const Color(0xFF0B1220),
         title: const Text('DataWatch', style: TextStyle(fontWeight: FontWeight.w900)),
-        actions: [Container(margin: const EdgeInsets.only(right: 12), padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5), decoration: BoxDecoration(color: const Color(0xFF132A1E), borderRadius: BorderRadius.circular(20)), child: const Text('● LIVE', style: TextStyle(color: Color(0xFF00E676), fontSize: 12, fontWeight: FontWeight.bold)))],
-        bottom: PreferredSize(preferredSize: const Size.fromHeight(48), child: SizedBox(height: 48, child: ListView.builder(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 12), itemCount: tabs.length, itemBuilder: (c, i) => Padding(padding: const EdgeInsets.only(right: 8), child: ChoiceChip(label: Text(tabs[i]), selected: _tab == i, selectedColor: const Color(0xFF00E676), labelStyle: TextStyle(color: _tab == i ? Colors.black : Colors.white, fontWeight: FontWeight.bold), onSelected: (_) => setState(() => _tab = i)))))),
+        actions: [Container(margin: const EdgeInsets.only(right: 12), padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5), decoration: BoxDecoration(color: const Color(0xFF132A1E), borderRadius: BorderRadius.circular(20)), child: const Text('● LIVE', style: TextStyle(color: Color(0xFF16C7B5), fontSize: 12, fontWeight: FontWeight.bold)))],
+        bottom: PreferredSize(preferredSize: const Size.fromHeight(48), child: SizedBox(height: 48, child: ListView.builder(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 12), itemCount: tabs.length, itemBuilder: (c, i) => Padding(padding: const EdgeInsets.only(right: 8), child: ChoiceChip(label: Text(tabs[i]), selected: _tab == i, selectedColor: const Color(0xFF16C7B5), labelStyle: TextStyle(color: _tab == i ? Colors.black : Colors.white, fontWeight: FontWeight.bold), onSelected: (_) => setState(() => _tab = i)))))),
       ),
       body: SingleChildScrollView(child: _buildTab()),
     );
@@ -183,9 +183,9 @@ class _HomeScreenState extends State<HomeScreen> {
     return _settings();
   }
 
-  Widget _card(Widget child) => Container(margin: const EdgeInsets.all(12), padding: const EdgeInsets.all(16), decoration: BoxDecoration(color: const Color(0xFF141B18), borderRadius: BorderRadius.circular(18), border: Border.all(color: const Color(0xFF22302A))), child: child);
+  Widget _card(Widget child) => Container(margin: const EdgeInsets.all(12), padding: const EdgeInsets.all(16), decoration: BoxDecoration(color: const Color(0xFF151F30), borderRadius: BorderRadius.circular(18), border: Border.all(color: const Color(0xFF22302A))), child: child);
   Widget _row(String l, String r) => Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [Text(l), Text(r, style: const TextStyle(fontWeight: FontWeight.bold))]));
-  Widget _mini(String label, String val) => Container(padding: const EdgeInsets.all(12), decoration: BoxDecoration(color: const Color(0xFF141B18), borderRadius: BorderRadius.circular(16), border: Border.all(color: const Color(0xFF22302A))), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(label, style: const TextStyle(color: Colors.grey, fontSize: 12)), const SizedBox(height: 4), Text(val, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold))]));
+  Widget _mini(String label, String val) => Container(padding: const EdgeInsets.all(12), decoration: BoxDecoration(color: const Color(0xFF151F30), borderRadius: BorderRadius.circular(16), border: Border.all(color: const Color(0xFF22302A))), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(label, style: const TextStyle(color: Colors.grey, fontSize: 12)), const SizedBox(height: 4), Text(val, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold))]));
 
   Widget _dashboard() => Column(children: [
     _card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -193,16 +193,16 @@ class _HomeScreenState extends State<HomeScreen> {
       const SizedBox(height: 12),
       Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
         Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('${speedMBs.toStringAsFixed(2)} MB/s', style: const TextStyle(fontSize: 38, fontWeight: FontWeight.w900)), const Text('Current speed', style: TextStyle(color: Colors.grey, fontSize: 12))]),
-        Column(crossAxisAlignment: CrossAxisAlignment.end, children: [Text('${secPerMB.toStringAsFixed(1)}s / MB', style: const TextStyle(color: Color(0xFF00E676), fontWeight: FontWeight.bold, fontSize: 18)), const Text('Time to consume 1 MB', style: TextStyle(color: Colors.grey, fontSize: 12))]),
+        Column(crossAxisAlignment: CrossAxisAlignment.end, children: [Text('${secPerMB.toStringAsFixed(1)}s / MB', style: const TextStyle(color: Color(0xFF16C7B5), fontWeight: FontWeight.bold, fontSize: 18)), const Text('Time to consume 1 MB', style: TextStyle(color: Colors.grey, fontSize: 12))]),
       ]),
       const SizedBox(height: 12),
-      LinearProgressIndicator(value: (totalMB / bundleSizeMB).clamp(0, 1), backgroundColor: const Color(0xFF22302A), color: const Color(0xFF00E676)),
+      LinearProgressIndicator(value: (totalMB / bundleSizeMB).clamp(0, 1), backgroundColor: const Color(0xFF22302A), color: const Color(0xFF16C7B5)),
       const SizedBox(height: 10),
       Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [Text('Data: ${totalMB.toStringAsFixed(2)} MB in ${elapsedSec}s', style: const TextStyle(color: Colors.grey)), Text('₦${totalCost.toStringAsFixed(2)}', style: const TextStyle(color: Color(0xFFFFAB00), fontWeight: FontWeight.bold))]),
     ])),
     Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: GridView.count(shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), crossAxisCount: 2, crossAxisSpacing: 10, mainAxisSpacing: 10, childAspectRatio: 1.8, children: [_mini('Time for 10 MB', speedMBs > 0 ? '${(10 / speedMBs).round()}s' : '--'), _mini('Time for 1 GB', speedMBs > 0 ? '${(1024 / speedMBs / 60).round()} min' : '--'), _mini('Cost / sec', '₦${costPerSec.toStringAsFixed(2)}'), _mini('Bundle', '₦${bundlePrice.toInt()} / ${(bundleSizeMB/1024).toStringAsFixed(1)}GB')])),
     _card(Column(children: [
-      ElevatedButton(onPressed: () => setState(() => monitoring = !monitoring), style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF00E676), foregroundColor: Colors.black, minimumSize: const Size(double.infinity, 48)), child: Text(monitoring ? '⏸ Pause Monitoring' : '▶ Resume Monitoring')),
+      ElevatedButton(onPressed: () => setState(() => monitoring = !monitoring), style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF16C7B5), foregroundColor: Colors.black, minimumSize: const Size(double.infinity, 48)), child: Text(monitoring ? '⏸ Pause Monitoring' : '▶ Resume Monitoring')),
       const SizedBox(height: 8),
       ElevatedButton(onPressed: () => setState(() { totalMB = 0; elapsedSec = 0; warned80 = false; warned100 = false; }), style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFFFAB00), foregroundColor: Colors.black, minimumSize: const Size(double.infinity, 48)), child: const Text('↺ Reset Demo')),
     ])),
@@ -215,7 +215,7 @@ class _HomeScreenState extends State<HomeScreen> {
     const SizedBox(height: 8),
     const Text('Requires Usage Access. Grant once, then it shows real per-app usage.', style: TextStyle(color: Colors.grey, fontSize: 12)),
     const SizedBox(height: 12),
-    ElevatedButton(onPressed: () async { try { await platform.invokeMethod('openUsageSettings'); } catch (_) {} }, style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF00E676), foregroundColor: Colors.black, minimumSize: const Size(double.infinity, 48)), child: const Text('1. Grant Usage Access')),
+    ElevatedButton(onPressed: () async { try { await platform.invokeMethod('openUsageSettings'); } catch (_) {} }, style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF16C7B5), foregroundColor: Colors.black, minimumSize: const Size(double.infinity, 48)), child: const Text('1. Grant Usage Access')),
     const SizedBox(height: 8),
     ElevatedButton(onPressed: _loadPerApp, style: ElevatedButton.styleFrom(backgroundColor: Colors.white, foregroundColor: Colors.black, minimumSize: const Size(double.infinity, 48)), child: Text(perAppLoading ? 'Loading...' : '2. Load Real Per-App Usage')),
     const SizedBox(height: 12),
@@ -229,7 +229,7 @@ class _HomeScreenState extends State<HomeScreen> {
     final m = ((callSecs ~/ 60) % 60).toString().padLeft(2, '0');
     final s = (callSecs % 60).toString().padLeft(2, '0');
     final cost = callSecs * voicePerMin / 60;
-    return _card(Column(children: [const Text('LIVE CALL MONITOR', style: TextStyle(color: Colors.grey, fontSize: 12)), Text('$h:$m:$s', style: const TextStyle(fontSize: 42, fontWeight: FontWeight.w900)), Text('₦${(voicePerMin/60).toStringAsFixed(2)} / sec', style: const TextStyle(color: Color(0xFFFFAB00), fontSize: 22, fontWeight: FontWeight.bold)), Text('Tariff: ₦${voicePerMin.toStringAsFixed(0)} / min • Per-second billing', style: const TextStyle(color: Colors.grey)), const SizedBox(height: 12), Text('Estimated charge: ₦${cost.toStringAsFixed(2)}', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)), const SizedBox(height: 12), ElevatedButton(onPressed: _toggleCall, style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF00E676), foregroundColor: Colors.black, minimumSize: const Size(double.infinity, 48)), child: Text(callActive ? '⏹ End Call' : '▶ Start Call Simulation'))]));
+    return _card(Column(children: [const Text('LIVE CALL MONITOR', style: TextStyle(color: Colors.grey, fontSize: 12)), Text('$h:$m:$s', style: const TextStyle(fontSize: 42, fontWeight: FontWeight.w900)), Text('₦${(voicePerMin/60).toStringAsFixed(2)} / sec', style: const TextStyle(color: Color(0xFFFFAB00), fontSize: 22, fontWeight: FontWeight.bold)), Text('Tariff: ₦${voicePerMin.toStringAsFixed(0)} / min • Per-second billing', style: const TextStyle(color: Colors.grey)), const SizedBox(height: 12), Text('Estimated charge: ₦${cost.toStringAsFixed(2)}', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)), const SizedBox(height: 12), ElevatedButton(onPressed: _toggleCall, style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF16C7B5), foregroundColor: Colors.black, minimumSize: const Size(double.infinity, 48)), child: Text(callActive ? '⏹ End Call' : '▶ Start Call Simulation'))]));
   }
 
   Widget _calculator() {
@@ -251,7 +251,7 @@ class _HomeScreenState extends State<HomeScreen> {
     const SizedBox(height: 8),
     const Text('Voice Rate (₦ per minute)'), TextField(keyboardType: TextInputType.number, decoration: InputDecoration(hintText: voicePerMin.toStringAsFixed(0), border: const OutlineInputBorder()), onChanged: (v) => voicePerMin = double.tryParse(v) ?? voicePerMin),
     const SizedBox(height: 12),
-    ElevatedButton(onPressed: () async { await _saveSettings(); if(mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Saved! Dashboard + Background Service updated.'))); }, style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF00E676), foregroundColor: Colors.black, minimumSize: const Size(double.infinity, 48)), child: const Text('Save Settings')),
+    ElevatedButton(onPressed: () async { await _saveSettings(); if(mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Saved! Dashboard + Background Service updated.'))); }, style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF16C7B5), foregroundColor: Colors.black, minimumSize: const Size(double.infinity, 48)), child: const Text('Save Settings')),
     const SizedBox(height: 8),
     const Text('Alerts: 80% and 100% of bundle. Vibrate + Notification automatically.', style: TextStyle(color: Colors.grey, fontSize: 12)),
   ]));
