@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -7,6 +7,7 @@ void main() => runApp(const DataWatchApp());
 
 class DataWatchApp extends StatelessWidget {
   const DataWatchApp({super.key});
+
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
@@ -24,153 +25,334 @@ class DataWatchApp extends StatelessWidget {
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
+
   @override
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
 class _HomeScreenState extends State<HomeScreen> {
   static const platform = MethodChannel('com.datawatch.ng/usage');
+  static const callChannel = EventChannel('com.datawatch.ng/calls');
+
   int _tab = 0;
-  double speedMBs = 0.0;
-  double totalMB = 0.0;
+  double downloadMBs = 0;
+  double uploadMBs = 0;
+  double totalMB = 0;
   int elapsedSec = 0;
-  bool monitoring = true;
-  Timer? _timer;
+
   int? _lastRx;
-  double bundlePrice = 1000;
-  double bundleSizeMB = 2048;
-  double voicePerMin = 12;
-  String network = 'MTN Nigeria';
-  bool warned80 = false;
-  bool warned100 = false;
-  bool bgAlerts = true;
+  int? _lastTx;
+  bool trafficAvailable = false;
+  bool monitoring = true;
+
+  Timer? _timer;
+  StreamSubscription<dynamic>? _callSubscription;
+  Timer? _callTimer;
+
+  String network = 'Unknown';
+  String callStatus = 'Waiting for phone permission';
   int callSecs = 0;
   bool callActive = false;
-  Timer? _callTimer;
+
+  double bundlePrice = 0;
+  double bundleSizeMB = 2048;
+  double voicePerMin = 0;
+
   final calcMb = TextEditingController(text: '1');
   final calcSec = TextEditingController(text: '4');
-  List<dynamic> perAppList = [];
-  bool perAppLoading = false;
+  final priceController = TextEditingController();
+  final sizeController = TextEditingController();
+  final voiceController = TextEditingController();
 
   @override
   void initState() {
     super.initState();
-    _loadSettings().then((_) => _startService());
+    _loadSettings();
     _startMonitoring();
+    _listenForCalls();
+    _refreshNetwork();
   }
 
   Future<void> _loadSettings() async {
     final p = await SharedPreferences.getInstance();
+    if (!mounted) return;
+
     setState(() {
-      bundlePrice = p.getDouble('price') ?? 1000;
+      bundlePrice = p.getDouble('price') ?? 0;
       bundleSizeMB = p.getDouble('size') ?? 2048;
-      voicePerMin = p.getDouble('voice') ?? 12;
-      network = p.getString('network') ?? 'MTN Nigeria';
+      voicePerMin = p.getDouble('voice') ?? 0;
+
+      priceController.text = bundlePrice.toStringAsFixed(0);
+      sizeController.text = bundleSizeMB.toStringAsFixed(0);
+      voiceController.text = voicePerMin.toStringAsFixed(0);
     });
   }
 
   Future<void> _saveSettings() async {
+    bundlePrice = double.tryParse(priceController.text) ?? 0;
+    bundleSizeMB = double.tryParse(sizeController.text) ?? 2048;
+    voicePerMin = double.tryParse(voiceController.text) ?? 0;
+
+    if (bundleSizeMB <= 0) bundleSizeMB = 2048;
+
     final p = await SharedPreferences.getInstance();
     await p.setDouble('price', bundlePrice);
     await p.setDouble('size', bundleSizeMB);
     await p.setDouble('voice', voicePerMin);
-    await p.setString('network', network);
-    _startService();
+
+    if (mounted) {
+      setState(() {});
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Settings saved')),
+      );
+    }
   }
 
-  Future<void> _startService() async {
-    if (!bgAlerts) return;
+  Future<void> _refreshNetwork() async {
     try {
-      await platform.invokeMethod('startForegroundService', {
-        'bundleSizeMB': bundleSizeMB,
-        'bundlePrice': bundlePrice,
-        'alertAt': 0.8,
+      final result =
+          await platform.invokeMethod<Map<dynamic, dynamic>>('getNetworkInfo');
+
+      if (!mounted || result == null) return;
+
+      final detected = result['operator']?.toString() ?? 'Unknown';
+
+      setState(() {
+        network = detected.trim().isEmpty ? 'Unknown' : detected;
       });
-    } catch (_) {}
+
+      if (result['permissionRequired'] == true) {
+        await platform.invokeMethod('requestPhonePermission');
+      }
+    } catch (_) {
+      if (mounted) setState(() => network = 'Unavailable');
+    }
   }
 
   void _startMonitoring() {
+    _timer?.cancel();
+
     _timer = Timer.periodic(const Duration(seconds: 1), (_) async {
       if (!monitoring) return;
+
       try {
-        final int rx = await platform.invokeMethod('getTotalRxBytes');
-        if (_lastRx != null) {
-          final diff = rx - _lastRx!;
+        final rx = await platform.invokeMethod<int>('getTotalRxBytes');
+        final tx = await platform.invokeMethod<int>('getTotalTxBytes');
+
+        if (rx == null || tx == null || rx < 0 || tx < 0) {
+          if (mounted) {
+            setState(() {
+              trafficAvailable = false;
+              downloadMBs = 0;
+              uploadMBs = 0;
+            });
+          }
+          _lastRx = null;
+          _lastTx = null;
+          return;
+        }
+
+        if (_lastRx != null && _lastTx != null) {
+          final rxDiff = rx >= _lastRx! ? rx - _lastRx! : 0;
+          final txDiff = tx >= _lastTx! ? tx - _lastTx! : 0;
+
+          if (!mounted) return;
+
           setState(() {
-            speedMBs = diff / (1024 * 1024);
-            totalMB += speedMBs;
+            downloadMBs = rxDiff / (1024 * 1024);
+            uploadMBs = txDiff / (1024 * 1024);
+            totalMB += (rxDiff + txDiff) / (1024 * 1024);
             elapsedSec++;
+            trafficAvailable = true;
+          });
+        } else if (mounted) {
+          setState(() {
+            downloadMBs = 0;
+            uploadMBs = 0;
+            trafficAvailable = true;
           });
         }
+
         _lastRx = rx;
-      } catch (e) {
-        setState(() {
-          speedMBs = 0.15 + (DateTime.now().millisecond % 250) / 1000;
-          totalMB += speedMBs;
-          elapsedSec++;
-        });
+        _lastTx = tx;
+      } catch (_) {
+        if (mounted) {
+          setState(() {
+            trafficAvailable = false;
+            downloadMBs = 0;
+            uploadMBs = 0;
+          });
+        }
+        _lastRx = null;
+        _lastTx = null;
       }
-      _checkLimits();
     });
   }
 
-  void _checkLimits() {
-    double percent = totalMB / bundleSizeMB;
-    if (percent >= 0.8 && !warned80) {
-      warned80 = true;
-      _showAlert('⚠️ 80% Data Used', 'You have used ${(totalMB/1024).toStringAsFixed(2)}GB of ${(bundleSizeMB/1024).toStringAsFixed(1)}GB. ${(bundleSizeMB-totalMB).toInt()}MB left.');
-    }
-    if (percent >= 1.0 && !warned100) {
-      warned100 = true;
-      _showAlert('🔴 Bundle Finished!', 'Your bundle is finished. Buy a new bundle to avoid airtime charges.');
-    }
+  void _listenForCalls() {
+    _callSubscription?.cancel();
+
+    _callSubscription =
+        callChannel.receiveBroadcastStream().listen((event) {
+      if (!mounted || event is! Map) return;
+
+      final state = event['state']?.toString() ?? 'UNAVAILABLE';
+
+      setState(() {
+        if (state == 'PERMISSION_REQUIRED') {
+          callStatus = 'Phone permission required';
+          return;
+        }
+
+        if (state == 'UNAVAILABLE') {
+          callStatus = 'Call monitoring unavailable';
+          return;
+        }
+
+        if (state == 'RINGING') {
+          callStatus = 'Incoming call ringing';
+        } else if (state == 'OFFHOOK') {
+          if (!callActive) {
+            callSecs = 0;
+            callActive = true;
+            _startCallTimer();
+          }
+          callStatus = 'Phone call active (OFFHOOK)';
+        } else if (state == 'IDLE') {
+          callActive = false;
+          _callTimer?.cancel();
+          callStatus = 'No active call';
+        }
+      });
+    }, onError: (_) {
+      if (mounted) {
+        setState(() => callStatus = 'Call monitoring unavailable');
+      }
+    });
+
+    platform.invokeMethod('requestPhonePermission').catchError((_) => false);
   }
 
-  Future<void> _showAlert(String title, String body) async {
-    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$title - $body'), duration: const Duration(seconds: 5), backgroundColor: Colors.orange));
-    try { await platform.invokeMethod('showNotification', {'title': title, 'body': body}); } catch (_) {}
+  void _startCallTimer() {
+    _callTimer?.cancel();
+    _callTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted && callActive) {
+        setState(() => callSecs++);
+      }
+    });
   }
 
-  Future<void> _loadPerApp() async {
-    setState(() => perAppLoading = true);
-    try {
-      final res = await platform.invokeMethod('getPerAppUsage');
-      setState(() { perAppList = res as List; perAppLoading = false; });
-    } catch (e) {
-      setState(() => perAppLoading = false);
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Grant Usage Access first, then try again')));
-    }
-  }
+  double get costPerMB =>
+      bundleSizeMB > 0 ? bundlePrice / bundleSizeMB : 0;
 
-  double get costPerMB => bundlePrice / bundleSizeMB;
-  double get secPerMB => speedMBs > 0 ? 1 / speedMBs : 0;
-  double get costPerSec => speedMBs * costPerMB;
+  double get currentSpeed => downloadMBs + uploadMBs;
+
+  double get secPerMB =>
+      currentSpeed > 0 ? 1 / currentSpeed : 0;
+
+  double get costPerSec => currentSpeed * costPerMB;
+
   double get totalCost => totalMB * costPerMB;
 
-  void _toggleCall() {
-    if (!callActive) {
-      setState(() => callActive = true);
-      _callTimer = Timer.periodic(const Duration(seconds: 1), (_) => setState(() => callSecs++));
-    } else {
-      setState(() => callActive = false);
-      _callTimer?.cancel();
-    }
+  String _duration(int seconds) {
+    final h = (seconds ~/ 3600).toString().padLeft(2, '0');
+    final m = ((seconds ~/ 60) % 60).toString().padLeft(2, '0');
+    final s = (seconds % 60).toString().padLeft(2, '0');
+    return '$h:$m:$s';
   }
 
   @override
-  void dispose() { _timer?.cancel(); _callTimer?.cancel(); super.dispose(); }
+  void dispose() {
+    _timer?.cancel();
+    _callTimer?.cancel();
+    _callSubscription?.cancel();
+    calcMb.dispose();
+    calcSec.dispose();
+    priceController.dispose();
+    sizeController.dispose();
+    voiceController.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    final tabs = ['Dashboard', 'Live', 'Apps', 'Call', 'Calculator', 'Settings'];
+    final tabs = [
+      'Dashboard',
+      'Live',
+      'Apps',
+      'Call',
+      'Calculator',
+      'Settings'
+    ];
+
     return Scaffold(
       appBar: AppBar(
         backgroundColor: const Color(0xFF0B1220),
-        title: const Text('DataWatch', style: TextStyle(fontWeight: FontWeight.w900)),
-        actions: [Container(margin: const EdgeInsets.only(right: 12), padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5), decoration: BoxDecoration(color: const Color(0xFF132A1E), borderRadius: BorderRadius.circular(20)), child: const Text('● LIVE', style: TextStyle(color: Color(0xFF16C7B5), fontSize: 12, fontWeight: FontWeight.bold)))],
-        bottom: PreferredSize(preferredSize: const Size.fromHeight(48), child: SizedBox(height: 48, child: ListView.builder(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 12), itemCount: tabs.length, itemBuilder: (c, i) => Padding(padding: const EdgeInsets.only(right: 8), child: ChoiceChip(label: Text(tabs[i]), selected: _tab == i, selectedColor: const Color(0xFF16C7B5), labelStyle: TextStyle(color: _tab == i ? Colors.black : Colors.white, fontWeight: FontWeight.bold), onSelected: (_) => setState(() => _tab = i)))))),
+        title: const Text(
+          'DataWatch',
+          style: TextStyle(fontWeight: FontWeight.w900),
+        ),
+        actions: [
+          Container(
+            margin: const EdgeInsets.only(right: 12),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+            decoration: BoxDecoration(
+              color: const Color(0xFF132A1E),
+              borderRadius: BorderRadius.circular(20),
+            ),
+            child: Text(
+              monitoring && trafficAvailable ? '● MONITORING' : '● WAITING',
+              style: const TextStyle(
+                color: Color(0xFF16C7B5),
+                fontSize: 11,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          )
+        ],
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(48),
+          child: SizedBox(
+            height: 48,
+            child: ListView.builder(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              itemCount: tabs.length,
+              itemBuilder: (c, i) => Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: ChoiceChip(
+                  label: Text(tabs[i]),
+                  selected: _tab == i,
+                  selectedColor: const Color(0xFF16C7B5),
+                  labelStyle: TextStyle(
+                    color: _tab == i ? Colors.black : Colors.white,
+                    fontWeight: FontWeight.bold,
+                  ),
+                  onSelected: (_) => setState(() => _tab = i),
+                ),
+              ),
+            ),
+          ),
+        ),
       ),
-      body: SingleChildScrollView(child: _buildTab()),
+      body: Column(
+        children: [
+          Expanded(
+            child: SingleChildScrollView(child: _buildTab()),
+          ),
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 12),
+            child: Text(
+              'powered by ELoCAM',
+              style: TextStyle(
+                color: Colors.grey,
+                fontSize: 12,
+                letterSpacing: 1,
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -183,76 +365,354 @@ class _HomeScreenState extends State<HomeScreen> {
     return _settings();
   }
 
-  Widget _card(Widget child) => Container(margin: const EdgeInsets.all(12), padding: const EdgeInsets.all(16), decoration: BoxDecoration(color: const Color(0xFF151F30), borderRadius: BorderRadius.circular(18), border: Border.all(color: const Color(0xFF22302A))), child: child);
-  Widget _row(String l, String r) => Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [Text(l), Text(r, style: const TextStyle(fontWeight: FontWeight.bold))]));
-  Widget _mini(String label, String val) => Container(padding: const EdgeInsets.all(12), decoration: BoxDecoration(color: const Color(0xFF151F30), borderRadius: BorderRadius.circular(16), border: Border.all(color: const Color(0xFF22302A))), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(label, style: const TextStyle(color: Colors.grey, fontSize: 12)), const SizedBox(height: 4), Text(val, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold))]));
+  Widget _card(Widget child) => Container(
+        margin: const EdgeInsets.all(12),
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: const Color(0xFF151F30),
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: const Color(0xFF22302A)),
+        ),
+        child: child,
+      );
 
-  Widget _dashboard() => Column(children: [
-    _card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text('Detected Network • $network • SIM 1', style: const TextStyle(color: Colors.grey, fontSize: 12)),
-      const SizedBox(height: 12),
-      Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-        Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('${speedMBs.toStringAsFixed(2)} MB/s', style: const TextStyle(fontSize: 38, fontWeight: FontWeight.w900)), const Text('Current speed', style: TextStyle(color: Colors.grey, fontSize: 12))]),
-        Column(crossAxisAlignment: CrossAxisAlignment.end, children: [Text('${secPerMB.toStringAsFixed(1)}s / MB', style: const TextStyle(color: Color(0xFF16C7B5), fontWeight: FontWeight.bold, fontSize: 18)), const Text('Time to consume 1 MB', style: TextStyle(color: Colors.grey, fontSize: 12))]),
-      ]),
-      const SizedBox(height: 12),
-      LinearProgressIndicator(value: (totalMB / bundleSizeMB).clamp(0, 1), backgroundColor: const Color(0xFF22302A), color: const Color(0xFF16C7B5)),
-      const SizedBox(height: 10),
-      Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [Text('Data: ${totalMB.toStringAsFixed(2)} MB in ${elapsedSec}s', style: const TextStyle(color: Colors.grey)), Text('₦${totalCost.toStringAsFixed(2)}', style: const TextStyle(color: Color(0xFFFFAB00), fontWeight: FontWeight.bold))]),
-    ])),
-    Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: GridView.count(shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), crossAxisCount: 2, crossAxisSpacing: 10, mainAxisSpacing: 10, childAspectRatio: 1.8, children: [_mini('Time for 10 MB', speedMBs > 0 ? '${(10 / speedMBs).round()}s' : '--'), _mini('Time for 1 GB', speedMBs > 0 ? '${(1024 / speedMBs / 60).round()} min' : '--'), _mini('Cost / sec', '₦${costPerSec.toStringAsFixed(2)}'), _mini('Bundle', '₦${bundlePrice.toInt()} / ${(bundleSizeMB/1024).toStringAsFixed(1)}GB')])),
-    _card(Column(children: [
-      ElevatedButton(onPressed: () => setState(() => monitoring = !monitoring), style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF16C7B5), foregroundColor: Colors.black, minimumSize: const Size(double.infinity, 48)), child: Text(monitoring ? '⏸ Pause Monitoring' : '▶ Resume Monitoring')),
-      const SizedBox(height: 8),
-      ElevatedButton(onPressed: () => setState(() { totalMB = 0; elapsedSec = 0; warned80 = false; warned100 = false; }), style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFFFAB00), foregroundColor: Colors.black, minimumSize: const Size(double.infinity, 48)), child: const Text('↺ Reset Demo')),
-    ])),
-  ]);
+  Widget _row(String label, String value) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Expanded(child: Text(label)),
+            Text(value, style: const TextStyle(fontWeight: FontWeight.bold)),
+          ],
+        ),
+      );
 
-  Widget _live() => _card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [const Text('Live Data Monitor', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)), const SizedBox(height: 12), Text('Download: ${(speedMBs * 0.8).toStringAsFixed(2)} MB/s', style: const TextStyle(fontSize: 18)), Text('Upload: ${(speedMBs * 0.2).toStringAsFixed(2)} MB/s'), const Divider(), _row('Seconds per MB (now)', '${secPerMB.toStringAsFixed(1)}s'), _row('Cost in last 10s', '₦${(costPerSec * 10).toStringAsFixed(2)}')]));
+  Widget _mini(String label, String value) => Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: const Color(0xFF151F30),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: const Color(0xFF22302A)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(label,
+                style: const TextStyle(color: Colors.grey, fontSize: 12)),
+            const SizedBox(height: 4),
+            Text(value,
+                style:
+                    const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+          ],
+        ),
+      );
 
-  Widget _apps() => _card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-    const Text('Which app is eating your data?', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
-    const SizedBox(height: 8),
-    const Text('Requires Usage Access. Grant once, then it shows real per-app usage.', style: TextStyle(color: Colors.grey, fontSize: 12)),
-    const SizedBox(height: 12),
-    ElevatedButton(onPressed: () async { try { await platform.invokeMethod('openUsageSettings'); } catch (_) {} }, style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF16C7B5), foregroundColor: Colors.black, minimumSize: const Size(double.infinity, 48)), child: const Text('1. Grant Usage Access')),
-    const SizedBox(height: 8),
-    ElevatedButton(onPressed: _loadPerApp, style: ElevatedButton.styleFrom(backgroundColor: Colors.white, foregroundColor: Colors.black, minimumSize: const Size(double.infinity, 48)), child: Text(perAppLoading ? 'Loading...' : '2. Load Real Per-App Usage')),
-    const SizedBox(height: 12),
-    if (perAppList.isEmpty) const Text('No data yet. Grant access + tap Load. Demo below if no permission:'),
-    if (perAppList.isEmpty) ...[ _row('🎵 TikTok (Demo)', '0.18 MB/s • 420 MB'), _row('▶️ YouTube (Demo)', '0.12 MB/s • 210 MB'), _row('💬 WhatsApp (Demo)', '0.03 MB/s • 98 MB') ],
-    ...perAppList.map((a) => _row('📱 ${a['name']}', '${(a['totalMB'] as double).toStringAsFixed(1)} MB')).toList(),
-  ]));
+  Widget _dashboard() => Column(
+        children: [
+          _card(
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Detected Network • $network',
+                  style: const TextStyle(color: Colors.grey, fontSize: 12),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          trafficAvailable
+                              ? '${currentSpeed.toStringAsFixed(2)} MB/s'
+                              : '-- MB/s',
+                          style: const TextStyle(
+                              fontSize: 32, fontWeight: FontWeight.w900),
+                        ),
+                        const Text('Combined current speed',
+                            style: TextStyle(color: Colors.grey, fontSize: 12)),
+                      ],
+                    ),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Text(
+                          secPerMB > 0
+                              ? '${secPerMB.toStringAsFixed(1)}s / MB'
+                              : '--',
+                          style: const TextStyle(
+                            color: Color(0xFF16C7B5),
+                            fontWeight: FontWeight.bold,
+                            fontSize: 17,
+                          ),
+                        ),
+                        const Text('Time per MB',
+                            style: TextStyle(color: Colors.grey, fontSize: 12)),
+                      ],
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                LinearProgressIndicator(
+                  value: bundleSizeMB > 0
+                      ? (totalMB / bundleSizeMB).clamp(0, 1)
+                      : 0,
+                  backgroundColor: const Color(0xFF22302A),
+                  color: const Color(0xFF16C7B5),
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  'Session traffic: ${totalMB.toStringAsFixed(2)} MB in ${elapsedSec}s',
+                  style: const TextStyle(color: Colors.grey),
+                ),
+                Text(
+                  bundlePrice > 0
+                      ? 'Estimated session cost: ₦${totalCost.toStringAsFixed(2)}'
+                      : 'Set bundle price to estimate data cost',
+                  style: const TextStyle(
+                    color: Color(0xFFFFAB00),
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: GridView.count(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              crossAxisCount: 2,
+              crossAxisSpacing: 10,
+              mainAxisSpacing: 10,
+              childAspectRatio: 1.8,
+              children: [
+                _mini('Download', '${downloadMBs.toStringAsFixed(3)} MB/s'),
+                _mini('Upload', '${uploadMBs.toStringAsFixed(3)} MB/s'),
+                _mini('Cost / sec',
+                    bundlePrice > 0 ? '₦${costPerSec.toStringAsFixed(4)}' : '--'),
+                _mini('Bundle', bundlePrice > 0
+                    ? '₦${bundlePrice.toInt()} / ${(bundleSizeMB / 1024).toStringAsFixed(1)}GB'
+                    : 'Not configured'),
+              ],
+            ),
+          ),
+          _card(
+            Column(
+              children: [
+                ElevatedButton(
+                  onPressed: () {
+                    setState(() {
+                      monitoring = !monitoring;
+                      _lastRx = null;
+                      _lastTx = null;
+                      downloadMBs = 0;
+                      uploadMBs = 0;
+                    });
+                  },
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF16C7B5),
+                    foregroundColor: Colors.black,
+                    minimumSize: const Size(double.infinity, 48),
+                  ),
+                  child: Text(monitoring
+                      ? '⏸ Pause Monitoring'
+                      : '▶ Resume Monitoring'),
+                ),
+              ],
+            ),
+          ),
+        ],
+      );
+
+  Widget _live() => _card(
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('Live Data Monitor',
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
+            const SizedBox(height: 12),
+            _row('Download speed', '${downloadMBs.toStringAsFixed(3)} MB/s'),
+            _row('Upload speed', '${uploadMBs.toStringAsFixed(3)} MB/s'),
+            const Divider(),
+            _row('Session traffic', '${totalMB.toStringAsFixed(2)} MB'),
+            _row('Monitoring time', '${elapsedSec}s'),
+            _row('Seconds per MB',
+                secPerMB > 0 ? '${secPerMB.toStringAsFixed(1)}s' : '--'),
+            const SizedBox(height: 8),
+            Text(
+              trafficAvailable
+                  ? 'Using Android mobile traffic counters.'
+                  : 'Mobile traffic counters are unavailable on this device.',
+              style: const TextStyle(color: Colors.grey, fontSize: 12),
+            ),
+          ],
+        ),
+      );
+
+  Widget _apps() => _card(
+        const Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('App Usage',
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
+            SizedBox(height: 12),
+            Text(
+              'Per-app mobile data measurements are not yet implemented. '
+              'No estimated or demo app figures are displayed.',
+              style: TextStyle(color: Colors.grey),
+            ),
+          ],
+        ),
+      );
 
   Widget _call() {
-    final h = (callSecs ~/ 3600).toString().padLeft(2, '0');
-    final m = ((callSecs ~/ 60) % 60).toString().padLeft(2, '0');
-    final s = (callSecs % 60).toString().padLeft(2, '0');
-    final cost = callSecs * voicePerMin / 60;
-    return _card(Column(children: [const Text('LIVE CALL MONITOR', style: TextStyle(color: Colors.grey, fontSize: 12)), Text('$h:$m:$s', style: const TextStyle(fontSize: 42, fontWeight: FontWeight.w900)), Text('₦${(voicePerMin/60).toStringAsFixed(2)} / sec', style: const TextStyle(color: Color(0xFFFFAB00), fontSize: 22, fontWeight: FontWeight.bold)), Text('Tariff: ₦${voicePerMin.toStringAsFixed(0)} / min • Per-second billing', style: const TextStyle(color: Colors.grey)), const SizedBox(height: 12), Text('Estimated charge: ₦${cost.toStringAsFixed(2)}', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)), const SizedBox(height: 12), ElevatedButton(onPressed: _toggleCall, style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF16C7B5), foregroundColor: Colors.black, minimumSize: const Size(double.infinity, 48)), child: Text(callActive ? '⏹ End Call' : '▶ Start Call Simulation'))]));
+    final cost = voicePerMin > 0 ? callSecs * voicePerMin / 60 : null;
+
+    return _card(
+      Column(
+        children: [
+          const Text('AUTOMATIC CALL MONITOR',
+              style: TextStyle(color: Colors.grey, fontSize: 12)),
+          const SizedBox(height: 12),
+          Text(
+            _duration(callSecs),
+            style: const TextStyle(fontSize: 42, fontWeight: FontWeight.w900),
+          ),
+          Text(
+            callStatus,
+            textAlign: TextAlign.center,
+            style: const TextStyle(color: Color(0xFF16C7B5), fontSize: 15),
+          ),
+          const SizedBox(height: 12),
+          Text(
+            cost == null ? 'Call tariff not configured' : '₦${cost.toStringAsFixed(2)}',
+            style: const TextStyle(
+              color: Color(0xFFFFAB00),
+              fontSize: 22,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          const SizedBox(height: 10),
+          const Text(
+            'Duration is based on Android phone-state events. '
+            'OFFHOOK can include dialling; it does not confirm that the other party answered.',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: Colors.grey, fontSize: 12),
+          ),
+        ],
+      ),
+    );
   }
 
   Widget _calculator() {
     final mb = double.tryParse(calcMb.text) ?? 1;
     final sec = double.tryParse(calcSec.text) ?? 4;
-    final speed = mb / sec;
-    return _card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [const Text('How Much Is It Costing Me?', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)), const SizedBox(height: 12), const Text('Data consumed (MB)'), TextField(controller: calcMb, keyboardType: TextInputType.number, decoration: const InputDecoration(border: OutlineInputBorder(), hintText: '1'), onChanged: (_) => setState(() {})), const SizedBox(height: 8), const Text('Time taken (seconds)'), TextField(controller: calcSec, keyboardType: TextInputType.number, decoration: const InputDecoration(border: OutlineInputBorder(), hintText: '4'), onChanged: (_) => setState(() {})), const SizedBox(height: 12), Text('Speed: ${speed.toStringAsFixed(3)} MB/s'), Text('Time per MB: ${(sec/mb).toStringAsFixed(2)} seconds'), Text('Cost per second: ₦${(speed * costPerMB).toStringAsFixed(4)}'), Text('Cost of session: ₦${(mb * costPerMB).toStringAsFixed(2)}', style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFFFFAB00)))]));
+    final speed = sec > 0 ? mb / sec : 0.0;
+    final timePerMB = mb > 0 ? sec / mb : 0.0;
+
+    return _card(
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('How Much Is It Costing Me?',
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
+          const SizedBox(height: 12),
+          const Text('Data consumed (MB)'),
+          TextField(
+            controller: calcMb,
+            keyboardType: TextInputType.number,
+            decoration: const InputDecoration(
+              border: OutlineInputBorder(),
+              hintText: '1',
+            ),
+            onChanged: (_) => setState(() {}),
+          ),
+          const SizedBox(height: 8),
+          const Text('Time taken (seconds)'),
+          TextField(
+            controller: calcSec,
+            keyboardType: TextInputType.number,
+            decoration: const InputDecoration(
+              border: OutlineInputBorder(),
+              hintText: '4',
+            ),
+            onChanged: (_) => setState(() {}),
+          ),
+          const SizedBox(height: 12),
+          Text('Speed: ${speed.toStringAsFixed(3)} MB/s'),
+          Text('Time per MB: ${timePerMB.toStringAsFixed(2)} seconds'),
+          Text(
+              'Cost per second: ₦${(speed * costPerMB).toStringAsFixed(4)}'),
+          Text(
+            'Cost of session: ₦${(mb * costPerMB).toStringAsFixed(2)}',
+            style: const TextStyle(
+                fontWeight: FontWeight.bold, color: Color(0xFFFFAB00)),
+          ),
+        ],
+      ),
+    );
   }
 
-  Widget _settings() => _card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-    const Text('Network Settings', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
-    const SizedBox(height: 12),
-    SwitchListTile(title: const Text('Background Alerts (ON)'), subtitle: const Text('Keep monitoring even when app is closed'), value: bgAlerts, onChanged: (v) async { setState(() => bgAlerts = v); if (v) _startService(); else try { await platform.invokeMethod('stopForegroundService'); } catch (_) {} }),
-    DropdownButton<String>(value: network, isExpanded: true, items: ['MTN Nigeria','Airtel Nigeria','Glo Nigeria','T2 (9mobile)'].map((e) => DropdownMenuItem(value: e, child: Text(e))).toList(), onChanged: (v) => setState(() => network = v!)),
-    const SizedBox(height: 8),
-    const Text('Bundle Price (₦)'), TextField(keyboardType: TextInputType.number, decoration: InputDecoration(hintText: bundlePrice.toStringAsFixed(0), border: const OutlineInputBorder()), onChanged: (v) => bundlePrice = double.tryParse(v) ?? bundlePrice),
-    const SizedBox(height: 8),
-    const Text('Bundle Size (MB) - 2GB = 2048'), TextField(keyboardType: TextInputType.number, decoration: InputDecoration(hintText: bundleSizeMB.toStringAsFixed(0), border: const OutlineInputBorder()), onChanged: (v) => bundleSizeMB = double.tryParse(v) ?? bundleSizeMB),
-    const SizedBox(height: 8),
-    const Text('Voice Rate (₦ per minute)'), TextField(keyboardType: TextInputType.number, decoration: InputDecoration(hintText: voicePerMin.toStringAsFixed(0), border: const OutlineInputBorder()), onChanged: (v) => voicePerMin = double.tryParse(v) ?? voicePerMin),
-    const SizedBox(height: 12),
-    ElevatedButton(onPressed: () async { await _saveSettings(); if(mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Saved! Dashboard + Background Service updated.'))); }, style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF16C7B5), foregroundColor: Colors.black, minimumSize: const Size(double.infinity, 48)), child: const Text('Save Settings')),
-    const SizedBox(height: 8),
-    const Text('Alerts: 80% and 100% of bundle. Vibrate + Notification automatically.', style: TextStyle(color: Colors.grey, fontSize: 12)),
-  ]));
+  Widget _settings() => _card(
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('Network Settings',
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
+            const SizedBox(height: 12),
+            _row('Detected network', network),
+            ElevatedButton(
+              onPressed: _refreshNetwork,
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF16C7B5),
+                foregroundColor: Colors.black,
+                minimumSize: const Size(double.infinity, 44),
+              ),
+              child: const Text('Refresh Network Detection'),
+            ),
+            const SizedBox(height: 16),
+            const Text('Bundle Price (₦)'),
+            TextField(
+              controller: priceController,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(
+                  border: OutlineInputBorder(), hintText: 'e.g. 1000'),
+            ),
+            const SizedBox(height: 8),
+            const Text('Bundle Size (MB)'),
+            TextField(
+              controller: sizeController,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(
+                  border: OutlineInputBorder(), hintText: 'e.g. 2048'),
+            ),
+            const SizedBox(height: 8),
+            const Text('Voice Tariff (₦ per minute, if known)'),
+            TextField(
+              controller: voiceController,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(
+                  border: OutlineInputBorder(), hintText: 'Leave 0 if unknown'),
+            ),
+            const SizedBox(height: 12),
+            ElevatedButton(
+              onPressed: _saveSettings,
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF16C7B5),
+                foregroundColor: Colors.black,
+                minimumSize: const Size(double.infinity, 48),
+              ),
+              child: const Text('Save Settings'),
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              'Network detection is automatic. Enter your actual bundle and voice tariff details for estimates.',
+              style: TextStyle(color: Colors.grey, fontSize: 12),
+            ),
+          ],
+        ),
+      );
 }
