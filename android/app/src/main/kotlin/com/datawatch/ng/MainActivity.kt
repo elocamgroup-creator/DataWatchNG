@@ -5,6 +5,9 @@ import android.app.AppOpsManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.ConnectivityManager
+import android.app.usage.NetworkStats
+import android.app.usage.NetworkStatsManager
 import android.net.TrafficStats
 import android.os.Build
 import android.os.Process
@@ -69,8 +72,18 @@ class MainActivity : FlutterActivity() {
 
                 "hasUsageAccess" -> result.success(hasUsageAccess())
 
-                "getPerAppUsage" ->
-                    result.success(emptyList<Map<String, Any>>())
+                "getPerAppUsage" -> result.success(getPerAppUsage())
+
+                "getBackgroundUsage" -> {
+                    val prefs = getSharedPreferences("datawatch_monitoring", Context.MODE_PRIVATE)
+                    result.success(
+                        mapOf(
+                            "rxBytes" to prefs.getLong("background_rx_total", 0L),
+                            "txBytes" to prefs.getLong("background_tx_total", 0L),
+                            "lastSampleTime" to prefs.getLong("last_sample_time", 0L)
+                        )
+                    )
+                }
 
                 "startForegroundService" -> {
                     val intent = Intent(this, DataWatchService::class.java)
@@ -213,11 +226,107 @@ class MainActivity : FlutterActivity() {
         return mode == AppOpsManager.MODE_ALLOWED
     }
 
+    private fun getPerAppUsage(): Map<String, Any> {
+        if (!hasUsageAccess()) {
+            return mapOf(
+                "available" to false,
+                "reason" to "USAGE_ACCESS_REQUIRED",
+                "apps" to emptyList<Map<String, Any>>()
+            )
+        }
+
+        return try {
+            val statsManager =
+                getSystemService(Context.NETWORK_STATS_SERVICE) as NetworkStatsManager
+
+            val end = System.currentTimeMillis()
+            val start = end - (30L * 24 * 60 * 60 * 1000)
+
+            val stats = statsManager.querySummary(
+                ConnectivityManager.TYPE_MOBILE,
+                null,
+                start,
+                end
+            )
+
+            val totals = mutableMapOf<Int, Pair<Long, Long>>()
+            val bucket = NetworkStats.Bucket()
+
+            while (stats.hasNextBucket()) {
+                if (!stats.getNextBucket(bucket)) break
+
+                val uid = bucket.uid
+                if (uid < 0 || uid == Process.myUid()) continue
+
+                val previous = totals[uid] ?: Pair(0L, 0L)
+                totals[uid] = Pair(
+                    previous.first + bucket.rxBytes,
+                    previous.second + bucket.txBytes
+                )
+            }
+
+            stats.close()
+
+            val apps = totals.mapNotNull { (uid, bytes) ->
+                val packages = packageManager.getPackagesForUid(uid)
+                    ?.distinct() ?: return@mapNotNull null
+                if (packages.isEmpty()) return@mapNotNull null
+
+                val total = bytes.first + bytes.second
+                if (total <= 0) return@mapNotNull null
+
+                val shared = packages.size > 1
+                val packageNameForApp = packages.first()
+                val appName = if (shared) {
+                    "Shared UID (${packages.size} apps)"
+                } else {
+                    val appInfo = try {
+                        packageManager.getApplicationInfo(packageNameForApp, 0)
+                    } catch (_: Exception) {
+                        null
+                    } ?: return@mapNotNull null
+                    packageManager.getApplicationLabel(appInfo).toString()
+                }
+
+                mapOf(
+                    "uid" to uid,
+                    "packageName" to if (shared) packages.joinToString(",") else packageNameForApp,
+                    "appName" to appName,
+                    "sharedUid" to shared,
+                    "rxBytes" to bytes.first,
+                    "txBytes" to bytes.second,
+                    "totalBytes" to total
+                )
+            }.sortedByDescending {
+                (it["totalBytes"] as Long)
+            }
+
+            mapOf(
+                "available" to true,
+                "periodDays" to 30,
+                "apps" to apps
+            )
+        } catch (_: SecurityException) {
+            mapOf(
+                "available" to false,
+                "reason" to "ACCESS_DENIED",
+                "apps" to emptyList<Map<String, Any>>()
+            )
+        } catch (_: Exception) {
+            mapOf(
+                "available" to false,
+                "reason" to "STATISTICS_UNAVAILABLE",
+                "apps" to emptyList<Map<String, Any>>()
+            )
+        }
+    }
+
     private fun getNetworkInfo(): Map<String, Any> {
         val info = mutableMapOf<String, Any>(
             "operator" to "Unknown",
             "simOperator" to "Unknown",
-            "simCount" to 0
+            "simCount" to 0,
+            "dataSim" to "Unknown"
         )
 
         if (checkSelfPermission(Manifest.permission.READ_PHONE_STATE)
@@ -244,9 +353,37 @@ class MainActivity : FlutterActivity() {
                     getSystemService(Context.TELEPHONY_SUBSCRIPTION_SERVICE)
                         as SubscriptionManager
 
-                info["simCount"] =
-                    subscriptions.activeSubscriptionInfoList?.size ?: 0
+                val active = subscriptions.activeSubscriptionInfoList ?: emptyList()
+                info["simCount"] = active.size
+
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                    val dataSubId =
+                        SubscriptionManager.getDefaultDataSubscriptionId()
+
+                    val dataSim = active.firstOrNull {
+                        it.subscriptionId == dataSubId
+                    }
+
+                    if (dataSim != null) {
+                        info["dataSim"] =
+                            dataSim.displayName?.toString()?.takeIf { it.isNotBlank() }
+                                ?: "SIM ${dataSim.simSlotIndex + 1}"
+
+                        val dataManager =
+                            manager.createForSubscriptionId(dataSubId)
+
+                        info["operator"] =
+                            dataManager.networkOperatorName?.takeIf { it.isNotBlank() }
+                                ?: "Unknown"
+
+                        info["simOperator"] =
+                            dataManager.simOperatorName?.takeIf { it.isNotBlank() }
+                                ?: "Unknown"
+                    }
+                }
             }
+        } catch (_: SecurityException) {
+            info["permissionRequired"] = true
         } catch (_: Exception) {
             info["operator"] = "Unknown"
         }

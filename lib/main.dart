@@ -44,6 +44,8 @@ class _HomeScreenState extends State<HomeScreen> {
   int? _lastRx;
   int? _lastTx;
   bool trafficAvailable = false;
+  Map<String, dynamic> backgroundUsage = {};
+  bool backgroundUsageLoading = false;
   List<Map<String, dynamic>> appUsage = [];
   bool appUsageLoading = false;
   String? appUsageError;
@@ -76,9 +78,11 @@ class _HomeScreenState extends State<HomeScreen> {
     super.initState();
     _loadSettings();
     _startMonitoring();
+    _setBackgroundService(true);
     _listenForCalls();
     _refreshNetwork();
     _loadPerAppUsage();
+    _loadBackgroundUsage();
   }
 
   Future<void> _loadSettings() async {
@@ -139,10 +143,19 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  Future<void> _setBackgroundService(bool enabled) async {
+    try {
+      await platform.invokeMethod(
+        enabled ? "startForegroundService" : "stopForegroundService",
+      );
+    } catch (_) {}
+  }
+
   void _startMonitoring() {
     _timer?.cancel();
 
     _timer = Timer.periodic(const Duration(seconds: 1), (_) async {
+      if (DateTime.now().second % 5 == 0) _loadBackgroundUsage();
       if (!monitoring) return;
 
       try {
@@ -527,6 +540,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       downloadMBs = 0;
                       uploadMBs = 0;
                     });
+                    _setBackgroundService(monitoring);
                   },
                   style: ElevatedButton.styleFrom(
                     backgroundColor: const Color(0xFF16C7B5),
@@ -554,6 +568,8 @@ class _HomeScreenState extends State<HomeScreen> {
             _row('Upload speed', '${uploadMBs.toStringAsFixed(3)} MB/s'),
             const Divider(),
             _row('Session traffic', '${totalMB.toStringAsFixed(2)} MB'),
+            _row("Service-monitored traffic",
+                "${_formatBytes(backgroundUsage["rxBytes"])} received, ${_formatBytes(backgroundUsage["txBytes"])} sent"),
             _row('Monitoring time', '${elapsedSec}s'),
             _row('Seconds per MB',
                 secPerMB > 0 ? '${secPerMB.toStringAsFixed(1)}s' : '--'),
@@ -567,6 +583,20 @@ class _HomeScreenState extends State<HomeScreen> {
           ],
         ),
       );
+
+  Future<void> _loadBackgroundUsage() async {
+    try {
+      final result = await platform
+          .invokeMapMethod<dynamic, dynamic>("getBackgroundUsage");
+      if (!mounted || result == null) return;
+      setState(() {
+        backgroundUsage = Map<String, dynamic>.from(result);
+        backgroundUsageLoading = false;
+      });
+    } catch (_) {
+      if (mounted) setState(() => backgroundUsageLoading = false);
+    }
+  }
 
   Future<void> _loadPerAppUsage() async {
     setState(() {

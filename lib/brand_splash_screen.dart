@@ -1,8 +1,12 @@
 import 'package:material_ui/material_ui.dart';
-import 'main.dart';
 
 class BrandSplashScreen extends StatefulWidget {
-  const BrandSplashScreen({super.key});
+  const BrandSplashScreen({
+    super.key,
+    required this.homeBuilder,
+  });
+
+  final WidgetBuilder homeBuilder;
 
   @override
   State<BrandSplashScreen> createState() => _BrandSplashScreenState();
@@ -16,7 +20,7 @@ class _BrandSplashScreenState extends State<BrandSplashScreen> {
     Future.delayed(const Duration(milliseconds: 2800), () {
       if (!mounted) return;
       Navigator.of(context).pushReplacement(
-        MaterialPageRoute(builder: (_) => const HomeScreen()),
+        MaterialPageRoute(builder: widget.homeBuilder),
       );
     });
   }
