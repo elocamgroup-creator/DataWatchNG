@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:material_ui/material_ui.dart';
 import 'brand_splash_screen.dart';
 import 'package:flutter/services.dart';
@@ -63,6 +64,12 @@ class _HomeScreenState extends State<HomeScreen> {
   int callSecs = 0;
   bool callActive = false;
 
+  DateTime? _dataIntervalStart;
+  DateTime? _callStartTime;
+  List<Map<String, dynamic>> dataReports = [];
+  List<Map<String, dynamic>> callReports = [];
+  double _pendingDataMB = 0;
+
   double bundlePrice = 0;
   double bundleSizeMB = 2048;
   double voicePerSecond = 0;
@@ -77,6 +84,7 @@ class _HomeScreenState extends State<HomeScreen> {
   void initState() {
     super.initState();
     _loadSettings();
+    _loadReports();
     _startMonitoring();
     _setBackgroundService(true);
     _listenForCalls();
@@ -178,7 +186,12 @@ class _HomeScreenState extends State<HomeScreen> {
         if (_lastRx != null && _lastTx != null) {
           final rxDiff = rx >= _lastRx! ? rx - _lastRx! : 0;
           final txDiff = tx >= _lastTx! ? tx - _lastTx! : 0;
-
+          final sampleMB = (rxDiff + txDiff) / (1024 * 1024);
+          _dataIntervalStart ??= DateTime.now();
+          _pendingDataMB += sampleMB;
+          if (DateTime.now().difference(_dataIntervalStart!).inSeconds >= 60) {
+            _flushDataReport();
+          }
           if (!mounted) return;
 
           setState(() {
@@ -236,11 +249,13 @@ class _HomeScreenState extends State<HomeScreen> {
         } else if (state == 'OFFHOOK') {
           if (!callActive) {
             callSecs = 0;
+            _callStartTime = DateTime.now();
             callActive = true;
             _startCallTimer();
           }
           callStatus = 'Phone call active (OFFHOOK)';
         } else if (state == 'IDLE') {
+          if (callActive) _recordCallReport();
           callActive = false;
           _callTimer?.cancel();
           callStatus = 'No active call';
@@ -253,6 +268,45 @@ class _HomeScreenState extends State<HomeScreen> {
     });
 
     platform.invokeMethod('requestPhonePermission').catchError((_) => false);
+  }
+
+  Future<void> _flushDataReport() async {
+    final start = _dataIntervalStart;
+    final end = DateTime.now();
+    final amount = _pendingDataMB;
+    if (start == null) return;
+
+    _dataIntervalStart = end;
+    _pendingDataMB = 0;
+    if (amount <= 0) return;
+
+    dataReports.insert(0, {
+      'startAt': start.toIso8601String(),
+      'endAt': end.toIso8601String(),
+      'durationSecs': end.difference(start).inSeconds,
+      'dataMB': amount,
+      'costNGN':
+          bundlePrice > 0 && bundleSizeMB > 0 ? amount * costPerMB : null,
+    });
+    if (dataReports.length > 500) dataReports.removeLast();
+    await _saveReports();
+  }
+
+  Future<void> _recordCallReport() async {
+    final start = _callStartTime;
+    if (start == null) return;
+    final end = DateTime.now();
+    final duration = callSecs;
+    _callStartTime = null;
+
+    callReports.insert(0, {
+      'startAt': start.toIso8601String(),
+      'endAt': end.toIso8601String(),
+      'durationSecs': duration,
+      'costNGN': voicePerSecond > 0 ? duration * voicePerSecond : null,
+    });
+    if (callReports.length > 500) callReports.removeLast();
+    await _saveReports();
   }
 
   void _startCallTimer() {
@@ -281,6 +335,29 @@ class _HomeScreenState extends State<HomeScreen> {
     return '$h:$m:$s';
   }
 
+  Future<void> _loadReports() async {
+    final p = await SharedPreferences.getInstance();
+    if (!mounted) return;
+    setState(() {
+      dataReports = (p.getStringList('data_reports') ?? [])
+          .map((e) => Map<String, dynamic>.from(jsonDecode(e) as Map))
+          .toList();
+      callReports = (p.getStringList('call_reports') ?? [])
+          .map((e) => Map<String, dynamic>.from(jsonDecode(e) as Map))
+          .toList();
+    });
+  }
+
+  Future<void> _saveReports() async {
+    final p = await SharedPreferences.getInstance();
+    await p.setStringList(
+        'data_reports', dataReports.map((e) => jsonEncode(e)).toList());
+    await p.setStringList(
+        'call_reports', callReports.map((e) => jsonEncode(e)).toList());
+  }
+
+  String _stamp(DateTime value) => value.toLocal().toString().substring(0, 19);
+
   @override
   void dispose() {
     _timer?.cancel();
@@ -301,6 +378,7 @@ class _HomeScreenState extends State<HomeScreen> {
       'Live',
       'Apps',
       'Call',
+      'Reports',
       'Calculator',
       'Settings'
     ];
@@ -381,7 +459,8 @@ class _HomeScreenState extends State<HomeScreen> {
     if (_tab == 1) return _live();
     if (_tab == 2) return _apps();
     if (_tab == 3) return _call();
-    if (_tab == 4) return _calculator();
+    if (_tab == 4) return _reports();
+    if (_tab == 5) return _calculator();
     return _settings();
   }
 
@@ -533,6 +612,7 @@ class _HomeScreenState extends State<HomeScreen> {
               children: [
                 ElevatedButton(
                   onPressed: () {
+                    if (monitoring) _flushDataReport();
                     setState(() {
                       monitoring = !monitoring;
                       _lastRx = null;
@@ -755,6 +835,91 @@ class _HomeScreenState extends State<HomeScreen> {
         ],
       ),
     );
+  }
+
+  Widget _reports() {
+    final now = DateTime.now();
+
+    List<Map<String, dynamic>> period(
+        List<Map<String, dynamic>> rows, bool monthly) {
+      return rows.where((r) {
+        final d = DateTime.tryParse(r['startAt']?.toString() ?? '');
+        if (d == null || d.year != now.year || d.month != now.month) {
+          return false;
+        }
+        return monthly || d.day == now.day;
+      }).toList();
+    }
+
+    double totalMB(List<Map<String, dynamic>> rows) => rows.fold(
+        0.0, (sum, r) => sum + ((r['dataMB'] as num?)?.toDouble() ?? 0));
+
+    String totalCost(List<Map<String, dynamic>> rows) {
+      if (rows.isEmpty || rows.any((r) => r['costNGN'] == null)) {
+        return 'Tariff unavailable';
+      }
+      final cost =
+          rows.fold(0.0, (sum, r) => sum + (r['costNGN'] as num).toDouble());
+      return '₦${cost.toStringAsFixed(2)}';
+    }
+
+    Widget summary(String heading, bool monthly) {
+      final data = period(dataReports, monthly);
+      final calls = period(callReports, monthly);
+      return _card(Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(heading,
+              style:
+                  const TextStyle(fontWeight: FontWeight.bold, fontSize: 17)),
+          Text('Data consumed: ${totalMB(data).toStringAsFixed(3)} MB'),
+          Text('Data cost: ${totalCost(data)}'),
+          Text('Calls recorded: ${calls.length}'),
+          Text('Call cost: ${totalCost(calls)}'),
+        ],
+      ));
+    }
+
+    Widget reportList(
+        String heading, List<Map<String, dynamic>> rows, bool isCall) {
+      return _card(Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(heading,
+              style:
+                  const TextStyle(fontWeight: FontWeight.bold, fontSize: 17)),
+          if (rows.isEmpty)
+            const Text('No reports recorded yet.',
+                style: TextStyle(color: Colors.grey)),
+          ...rows.take(100).map((r) {
+            final start = DateTime.tryParse(r['startAt']?.toString() ?? '');
+            final end = DateTime.tryParse(r['endAt']?.toString() ?? '');
+            final secs = (r['durationSecs'] as num?)?.toInt() ?? 0;
+            final cost = r['costNGN'] as num?;
+            final mb = (r['dataMB'] as num?)?.toDouble() ?? 0;
+            return ListTile(
+              contentPadding: EdgeInsets.zero,
+              title:
+                  Text(start == null ? 'Timestamp unavailable' : _stamp(start)),
+              subtitle: Text(
+                'Duration: ${_duration(secs)}'
+                '${isCall ? "" : "\nData: ${mb.toStringAsFixed(3)} MB"}'
+                '\nEnd: ${end == null ? "Unavailable" : _stamp(end)}',
+              ),
+              trailing: Text(
+                  cost == null ? 'Tariff N/A' : '₦${cost.toStringAsFixed(2)}'),
+            );
+          }),
+        ],
+      ));
+    }
+
+    return Column(children: [
+      summary('Today', false),
+      summary('This month', true),
+      reportList('Data usage reports', dataReports, false),
+      reportList('Call reports', callReports, true),
+    ]);
   }
 
   Widget _calculator() {
