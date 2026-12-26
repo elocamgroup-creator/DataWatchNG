@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:material_ui/material_ui.dart';
+import 'brand_splash_screen.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -18,7 +19,7 @@ class DataWatchApp extends StatelessWidget {
         primaryColor: const Color(0xFF16C7B5),
         cardColor: const Color(0xFF151F30),
       ),
-      home: const HomeScreen(),
+      home: BrandSplashScreen(homeBuilder: (_) => const HomeScreen()),
     );
   }
 }
@@ -43,6 +44,10 @@ class _HomeScreenState extends State<HomeScreen> {
   int? _lastRx;
   int? _lastTx;
   bool trafficAvailable = false;
+  List<Map<String, dynamic>> appUsage = [];
+  bool appUsageLoading = false;
+  String? appUsageError;
+  int appUsagePeriodDays = 30;
   bool monitoring = true;
 
   Timer? _timer;
@@ -56,7 +61,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   double bundlePrice = 0;
   double bundleSizeMB = 2048;
-  double voicePerMin = 0;
+  double voicePerSecond = 0;
 
   final calcMb = TextEditingController(text: '1');
   final calcSec = TextEditingController(text: '4');
@@ -71,6 +76,7 @@ class _HomeScreenState extends State<HomeScreen> {
     _startMonitoring();
     _listenForCalls();
     _refreshNetwork();
+    _loadPerAppUsage();
   }
 
   Future<void> _loadSettings() async {
@@ -80,25 +86,25 @@ class _HomeScreenState extends State<HomeScreen> {
     setState(() {
       bundlePrice = p.getDouble('price') ?? 0;
       bundleSizeMB = p.getDouble('size') ?? 2048;
-      voicePerMin = p.getDouble('voice') ?? 0;
+      voicePerSecond = p.getDouble('voice_per_second') ?? 0;
 
-      priceController.text = bundlePrice.toStringAsFixed(0);
-      sizeController.text = bundleSizeMB.toStringAsFixed(0);
-      voiceController.text = voicePerMin.toStringAsFixed(0);
+      priceController.text = bundlePrice.toStringAsFixed(2);
+      sizeController.text = bundleSizeMB.toStringAsFixed(2);
+      voiceController.text = voicePerSecond.toStringAsFixed(2);
     });
   }
 
   Future<void> _saveSettings() async {
     bundlePrice = double.tryParse(priceController.text) ?? 0;
     bundleSizeMB = double.tryParse(sizeController.text) ?? 2048;
-    voicePerMin = double.tryParse(voiceController.text) ?? 0;
+    voicePerSecond = double.tryParse(voiceController.text) ?? 0;
 
     if (bundleSizeMB <= 0) bundleSizeMB = 2048;
 
     final p = await SharedPreferences.getInstance();
     await p.setDouble('price', bundlePrice);
     await p.setDouble('size', bundleSizeMB);
-    await p.setDouble('voice', voicePerMin);
+    await p.setDouble('voice_per_second', voicePerSecond);
 
     if (mounted) {
       setState(() {});
@@ -192,8 +198,7 @@ class _HomeScreenState extends State<HomeScreen> {
   void _listenForCalls() {
     _callSubscription?.cancel();
 
-    _callSubscription =
-        callChannel.receiveBroadcastStream().listen((event) {
+    _callSubscription = callChannel.receiveBroadcastStream().listen((event) {
       if (!mounted || event is! Map) return;
 
       final state = event['state']?.toString() ?? 'UNAVAILABLE';
@@ -242,13 +247,11 @@ class _HomeScreenState extends State<HomeScreen> {
     });
   }
 
-  double get costPerMB =>
-      bundleSizeMB > 0 ? bundlePrice / bundleSizeMB : 0;
+  double get costPerMB => bundleSizeMB > 0 ? bundlePrice / bundleSizeMB : 0;
 
   double get currentSpeed => downloadMBs + uploadMBs;
 
-  double get secPerMB =>
-      currentSpeed > 0 ? 1 / currentSpeed : 0;
+  double get secPerMB => currentSpeed > 0 ? 1 / currentSpeed : 0;
 
   double get costPerSec => currentSpeed * costPerMB;
 
@@ -491,11 +494,16 @@ class _HomeScreenState extends State<HomeScreen> {
               children: [
                 _mini('Download', '${downloadMBs.toStringAsFixed(3)} MB/s'),
                 _mini('Upload', '${uploadMBs.toStringAsFixed(3)} MB/s'),
-                _mini('Cost / sec',
-                    bundlePrice > 0 ? '₦${costPerSec.toStringAsFixed(4)}' : '--'),
-                _mini('Bundle', bundlePrice > 0
-                    ? '₦${bundlePrice.toInt()} / ${(bundleSizeMB / 1024).toStringAsFixed(1)}GB'
-                    : 'Not configured'),
+                _mini(
+                    'Cost / sec',
+                    bundlePrice > 0
+                        ? '₦${costPerSec.toStringAsFixed(4)}'
+                        : '--'),
+                _mini(
+                    'Bundle',
+                    bundlePrice > 0
+                        ? '₦${bundlePrice.toInt()} / ${(bundleSizeMB / 1024).toStringAsFixed(1)}GB'
+                        : 'Not configured'),
               ],
             ),
           ),
@@ -552,24 +560,126 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
       );
 
+  Future<void> _loadPerAppUsage() async {
+    setState(() {
+      appUsageLoading = true;
+      appUsageError = null;
+    });
+    try {
+      final result =
+          await platform.invokeMapMethod<dynamic, dynamic>("getPerAppUsage");
+      if (!mounted) return;
+      if (result == null || result["available"] != true) {
+        setState(() {
+          appUsage = [];
+          appUsageError =
+              result?["reason"]?.toString() ?? "STATISTICS_UNAVAILABLE";
+          appUsageLoading = false;
+        });
+        return;
+      }
+      final raw = result["apps"];
+      setState(() {
+        appUsage = raw is List
+            ? raw
+                .whereType<Map>()
+                .map((item) => Map<String, dynamic>.from(item))
+                .toList()
+            : [];
+        appUsagePeriodDays = (result["periodDays"] as num?)?.toInt() ?? 30;
+        appUsageLoading = false;
+      });
+    } on PlatformException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        appUsageError = e.message ?? "STATISTICS_UNAVAILABLE";
+        appUsageLoading = false;
+        appUsage = [];
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        appUsageError = "STATISTICS_UNAVAILABLE";
+        appUsageLoading = false;
+        appUsage = [];
+      });
+    }
+  }
+
+  Future<void> _openUsageSettings() async {
+    try {
+      await platform.invokeMethod("openUsageSettings");
+    } catch (_) {
+      if (mounted)
+        setState(() {
+          appUsageError = "Unable to open Usage Access settings.";
+        });
+    }
+  }
+
+  String _formatBytes(dynamic value) {
+    final bytes = (value as num?)?.toDouble() ?? 0;
+    return "${(bytes / (1024 * 1024)).toStringAsFixed(2)} MB";
+  }
+
   Widget _apps() => _card(
-        const Column(
+        Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('App Usage',
+            const Text("App Usage",
                 style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
-            SizedBox(height: 12),
+            const SizedBox(height: 6),
             Text(
-              'Per-app mobile data measurements are not yet implemented. '
-              'No estimated or demo app figures are displayed.',
-              style: TextStyle(color: Colors.grey),
-            ),
+                "Mobile data usage - Last " +
+                    appUsagePeriodDays.toString() +
+                    " days",
+                style: const TextStyle(color: Colors.grey, fontSize: 12)),
+            const SizedBox(height: 12),
+            Row(children: [
+              ElevatedButton(
+                  onPressed: appUsageLoading ? null : _loadPerAppUsage,
+                  child: Text(appUsageLoading ? "Loading..." : "Refresh")),
+              const SizedBox(width: 10),
+              if (appUsageError == "USAGE_ACCESS_REQUIRED")
+                ElevatedButton(
+                    onPressed: _openUsageSettings,
+                    child: const Text("Grant Usage Access")),
+            ]),
+            const SizedBox(height: 12),
+            if (appUsageLoading)
+              const Center(child: CircularProgressIndicator())
+            else if (appUsageError == "USAGE_ACCESS_REQUIRED")
+              const Text(
+                  "Usage Access permission is required. Grant it in Android settings, return here, and tap Refresh.",
+                  style: TextStyle(color: Colors.orange))
+            else if (appUsageError != null)
+              Text("App usage statistics unavailable: " + appUsageError!,
+                  style: const TextStyle(color: Colors.grey))
+            else if (appUsage.isEmpty)
+              const Text("No mobile data usage recorded for this period.",
+                  style: TextStyle(color: Colors.grey))
+            else
+              ...appUsage.map((app) => Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Divider(),
+                        Text(app["appName"]?.toString() ?? "Unknown app",
+                            style:
+                                const TextStyle(fontWeight: FontWeight.bold)),
+                        Text(app["packageName"]?.toString() ?? "",
+                            style: const TextStyle(
+                                color: Colors.grey, fontSize: 11)),
+                        const SizedBox(height: 5),
+                        _row("Download", _formatBytes(app["rxBytes"])),
+                        _row("Upload", _formatBytes(app["txBytes"])),
+                        _row("Total", _formatBytes(app["totalBytes"])),
+                      ])),
           ],
         ),
       );
 
   Widget _call() {
-    final cost = voicePerMin > 0 ? callSecs * voicePerMin / 60 : null;
+    final cost = voicePerSecond > 0 ? callSecs * voicePerSecond : null;
 
     return _card(
       Column(
@@ -588,7 +698,9 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
           const SizedBox(height: 12),
           Text(
-            cost == null ? 'Call tariff not configured' : '₦${cost.toStringAsFixed(2)}',
+            cost == null
+                ? 'Call tariff not configured'
+                : '₦${cost.toStringAsFixed(2)}',
             style: const TextStyle(
               color: Color(0xFFFFAB00),
               fontSize: 22,
@@ -644,8 +756,7 @@ class _HomeScreenState extends State<HomeScreen> {
           const SizedBox(height: 12),
           Text('Speed: ${speed.toStringAsFixed(3)} MB/s'),
           Text('Time per MB: ${timePerMB.toStringAsFixed(2)} seconds'),
-          Text(
-              'Cost per second: ₦${(speed * costPerMB).toStringAsFixed(4)}'),
+          Text('Cost per second: ₦${(speed * costPerMB).toStringAsFixed(4)}'),
           Text(
             'Cost of session: ₦${(mb * costPerMB).toStringAsFixed(2)}',
             style: const TextStyle(
@@ -690,7 +801,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   border: OutlineInputBorder(), hintText: 'e.g. 2048'),
             ),
             const SizedBox(height: 8),
-            const Text('Voice Tariff (₦ per minute, if known)'),
+            const Text('Voice Tariff (₦ per second, if known)'),
             TextField(
               controller: voiceController,
               keyboardType: TextInputType.number,
