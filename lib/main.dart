@@ -55,6 +55,8 @@ class _HomeScreenState extends State<HomeScreen> {
   Timer? _callTimer;
 
   String network = 'Unknown';
+  String dataSim = 'Unknown';
+  int simCount = 0;
   String callStatus = 'Waiting for phone permission';
   int callSecs = 0;
   bool callActive = false;
@@ -125,6 +127,8 @@ class _HomeScreenState extends State<HomeScreen> {
 
       setState(() {
         network = detected.trim().isEmpty ? 'Unknown' : detected;
+        dataSim = result['dataSim']?.toString() ?? 'Unknown';
+        simCount = (result['simCount'] as num?)?.toInt() ?? 0;
       });
 
       if (result['permissionRequired'] == true) {
@@ -420,6 +424,10 @@ class _HomeScreenState extends State<HomeScreen> {
                   'Detected Network • $network',
                   style: const TextStyle(color: Colors.grey, fontSize: 12),
                 ),
+                Text("Data SIM • $dataSim",
+                    style: const TextStyle(color: Colors.grey, fontSize: 12)),
+                Text("Active SIMs • $simCount",
+                    style: const TextStyle(color: Colors.grey, fontSize: 12)),
                 const SizedBox(height: 12),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
