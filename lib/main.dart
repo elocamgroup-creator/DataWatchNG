@@ -83,7 +83,12 @@ class _HomeScreenState extends State<HomeScreen> {
   double bundlePrice = 0;
   double bundleSizeMB = 2048;
   double voicePerSecond = 0;
+  double startingAirtimeBalance = 0;
+  bool airtimeBalanceConfigured = false;
+  DateTime? airtimeBalanceSetAt;
+  double? _callRateAtStart;
 
+  final airtimeController = TextEditingController();
   final calcMb = TextEditingController(text: '1');
   final calcSec = TextEditingController(text: '4');
   final priceController = TextEditingController();
@@ -116,6 +121,10 @@ class _HomeScreenState extends State<HomeScreen> {
       bundlePrice = p.getDouble('price') ?? 0;
       bundleSizeMB = p.getDouble('size') ?? 2048;
       voicePerSecond = p.getDouble('voice_per_second') ?? 0;
+      startingAirtimeBalance = p.getDouble('airtime_balance') ?? 0;
+      airtimeBalanceConfigured = p.containsKey('airtime_balance');
+      final balanceSetMs = p.getInt('airtime_balance_set_at');
+      airtimeBalanceSetAt = balanceSetMs == null ? null : DateTime.fromMillisecondsSinceEpoch(balanceSetMs);
       monitoring = p.getBool('monitoring_enabled') ?? true;
       bundleConfigured = p.containsKey('size') &&
           (p.getDouble('size') ?? 0) > 0;
@@ -126,6 +135,7 @@ class _HomeScreenState extends State<HomeScreen> {
       final displaySize = bundleSizeUnit == 'GB' ? bundleSizeMB / 1024 : bundleSizeMB;
       sizeController.text = displaySize.toStringAsFixed(2);
       voiceController.text = voicePerSecond.toStringAsFixed(2);
+      airtimeController.text = airtimeBalanceConfigured ? startingAirtimeBalance.toStringAsFixed(2) : '';
     });
     await _setBackgroundService(monitoring);
   }
@@ -135,6 +145,14 @@ class _HomeScreenState extends State<HomeScreen> {
     final enteredSize = double.tryParse(sizeController.text) ?? 0;
     bundleSizeMB = bundleSizeUnit == 'GB' ? enteredSize * 1024 : enteredSize;
     voicePerSecond = double.tryParse(voiceController.text) ?? 0;
+    final enteredAirtime = double.tryParse(airtimeController.text.trim());
+    final updateAirtimeBaseline = enteredAirtime != null &&
+        (!airtimeBalanceConfigured || enteredAirtime != startingAirtimeBalance);
+    if (updateAirtimeBaseline) {
+      startingAirtimeBalance = enteredAirtime;
+      airtimeBalanceConfigured = true;
+      airtimeBalanceSetAt = DateTime.now();
+    }
 
     if (bundleSizeMB <= 0) bundleSizeMB = 2048;
 
@@ -143,6 +161,10 @@ class _HomeScreenState extends State<HomeScreen> {
     await p.setDouble('size', bundleSizeMB);
     await p.setString('bundle_size_unit', bundleSizeUnit);
     await p.setDouble('voice_per_second', voicePerSecond);
+    if (updateAirtimeBaseline) {
+      await p.setDouble('airtime_balance', startingAirtimeBalance);
+      await p.setInt('airtime_balance_set_at', airtimeBalanceSetAt!.millisecondsSinceEpoch);
+    }
     bundleConfigured = bundleSizeMB > 0;
 
     if (mounted) {
@@ -378,6 +400,7 @@ class _HomeScreenState extends State<HomeScreen> {
           if (!callActive) {
             callSecs = 0;
             _callStartTime = DateTime.now();
+            _callRateAtStart = voicePerSecond > 0 ? voicePerSecond : null;
             callActive = true;
             _startCallTimer();
           }
@@ -404,12 +427,15 @@ class _HomeScreenState extends State<HomeScreen> {
     final end = DateTime.now();
     final duration = callSecs;
     _callStartTime = null;
+    _callRateAtStart = null;
 
     callReports.insert(0, {
       'startAt': start.toIso8601String(),
       'endAt': end.toIso8601String(),
       'durationSecs': duration,
-      'costNGN': voicePerSecond > 0 ? duration * voicePerSecond : null,
+      'costNGN': (_callRateAtStart ?? voicePerSecond) > 0
+          ? duration * (_callRateAtStart ?? voicePerSecond)
+          : null,
     });
     if (callReports.length > 500) callReports.removeLast();
     await _saveReports();
@@ -454,6 +480,30 @@ class _HomeScreenState extends State<HomeScreen> {
 
   double get totalCost => totalMB * costPerMB;
 
+  double get _activeCallCost => callActive && voicePerSecond > 0
+      ? callSecs * (_callRateAtStart ?? voicePerSecond)
+      : 0;
+
+  double get _recordedCallCostSinceBalance {
+    final baseline = airtimeBalanceSetAt;
+    if (baseline == null) return 0;
+    return callReports.fold<double>(0, (sum, report) {
+      final start = DateTime.tryParse(report['startAt']?.toString() ?? '');
+      final cost = report['costNGN'] as num?;
+      return start != null && !start.isBefore(baseline) && cost != null
+          ? sum + cost.toDouble()
+          : sum;
+    });
+  }
+
+  double get _airtimeUsedSinceBalance =>
+      _recordedCallCostSinceBalance + _activeCallCost;
+
+  double get _estimatedAirtimeRemaining =>
+      (startingAirtimeBalance - _airtimeUsedSinceBalance)
+          .clamp(0.0, double.infinity)
+          .toDouble();
+
   String _duration(int seconds) {
     final h = (seconds ~/ 3600).toString().padLeft(2, '0');
     final m = ((seconds ~/ 60) % 60).toString().padLeft(2, '0');
@@ -495,6 +545,7 @@ class _HomeScreenState extends State<HomeScreen> {
     priceController.dispose();
     sizeController.dispose();
     voiceController.dispose();
+    airtimeController.dispose();
     super.dispose();
   }
 
@@ -1043,8 +1094,14 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
           const SizedBox(height: 10),
+          _row('Call rate', voicePerSecond > 0 ? '₦${voicePerSecond.toStringAsFixed(4)} / sec' : 'Not configured'),
+          _row('Call cost so far', cost == null ? 'Unavailable' : '₦${cost.toStringAsFixed(2)}'),
+          _row('Starting airtime balance', airtimeBalanceConfigured ? '₦${startingAirtimeBalance.toStringAsFixed(2)}' : 'Not entered'),
+          _row('Estimated airtime used', airtimeBalanceConfigured ? '₦${_airtimeUsedSinceBalance.toStringAsFixed(2)}' : 'Unavailable'),
+          _row('Estimated remaining balance', airtimeBalanceConfigured && voicePerSecond > 0 ? '₦${_estimatedAirtimeRemaining.toStringAsFixed(2)}' : 'Enter balance and tariff in Settings'),
+          const SizedBox(height: 10),
           const Text(
-            'Recommendation: enter your current network voice tariff in Settings to see an estimated call charge. Compare it with your operator balance because Android call-state timing does not confirm billed duration.',
+            'Recommendation: enter your current airtime balance and voice tariff in Settings. DataWatch will compare estimated call charges with that starting balance and show the estimated remaining amount.',
             textAlign: TextAlign.center,
             style: TextStyle(color: Color(0xFF16C7B5), fontSize: 12, fontWeight: FontWeight.w600),
           ),
@@ -1517,6 +1574,13 @@ class _HomeScreenState extends State<HomeScreen> {
               keyboardType: const TextInputType.numberWithOptions(decimal: true),
               decoration: InputDecoration(
                   border: const OutlineInputBorder(), hintText: bundleSizeUnit == 'GB' ? 'e.g. 2' : 'e.g. 2048'),
+            ),
+            const SizedBox(height: 8),
+            const Text('Current Airtime Balance (₦)'),
+            TextField(
+              controller: airtimeController,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              decoration: const InputDecoration(border: OutlineInputBorder(), hintText: 'Enter current balance'),
             ),
             const SizedBox(height: 8),
             const Text('Voice Tariff (₦ per second, if known)'),
