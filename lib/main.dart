@@ -636,7 +636,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 const SizedBox(height: 12),
                 LinearProgressIndicator(
                   value: bundleSizeMB > 0
-                      ? (totalMB / bundleSizeMB).clamp(0, 1)
+                      ? (totalMB / bundleSizeMB).clamp(0.0, 1.0).toDouble()
                       : 0,
                   backgroundColor: const Color(0xFF22302A),
                   color: const Color(0xFF16C7B5),
@@ -1016,7 +1016,7 @@ class _HomeScreenState extends State<HomeScreen> {
             Text('Recorded usage this month: ${recordedMB.toStringAsFixed(2)} MB'),
             const SizedBox(height: 10),
             LinearProgressIndicator(
-              value: (usagePercent / 100).clamp(0.0, 1.0),
+              value: (usagePercent / 100).clamp(0.0, 1.0).toDouble(),
               color: limitReached ? Colors.red : (nearLimit ? Colors.orange : const Color(0xFF16C7B5)),
               backgroundColor: const Color(0xFF22302A),
             ),
