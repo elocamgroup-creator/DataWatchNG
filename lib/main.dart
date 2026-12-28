@@ -62,6 +62,7 @@ class _HomeScreenState extends State<HomeScreen> {
   String bundleSizeUnit = 'MB';
   DateTime? _lastTrafficSampleAt;
   DateTime? _lastAppUsageRefreshAt;
+  DateTime? appUsageUpdatedAt;
   bool reportsLoaded = false;
 
   Timer? _timer;
@@ -741,7 +742,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           style: const TextStyle(
                               fontSize: 32, fontWeight: FontWeight.w900),
                         ),
-                        const Text('Combined current speed',
+                        const Text('Combined mobile download + upload',
                             style: TextStyle(color: Colors.grey, fontSize: 12)),
                       ],
                     ),
@@ -981,6 +982,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 .toList()
             : [];
         appUsagePeriodDays = (result["periodDays"] as num?)?.toInt() ?? 30;
+        appUsageUpdatedAt = DateTime.now();
         appUsageLoading = false;
       });
     } on PlatformException catch (e) {
@@ -1028,6 +1030,9 @@ class _HomeScreenState extends State<HomeScreen> {
                     appUsagePeriodDays.toString() +
                     " days",
                 style: const TextStyle(color: Colors.grey, fontSize: 12)),
+            if (appUsageUpdatedAt != null)
+              Text('Updated ${_stamp(appUsageUpdatedAt!)}',
+                  style: const TextStyle(color: Colors.grey, fontSize: 11)),
             const SizedBox(height: 12),
             Row(children: [
               ElevatedButton(
@@ -1354,7 +1359,7 @@ class _HomeScreenState extends State<HomeScreen> {
       children: [
         Row(children: [
           const Expanded(child: Text('Data usage report', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17))),
-          IconButton(tooltip: 'Download data report PDF', onPressed: _downloadDataReportsPdf, icon: const Icon(Icons.picture_as_pdf, color: Color(0xFF16C7B5))),
+          TextButton.icon(onPressed: _downloadDataReportsPdf, icon: const Icon(Icons.download), label: const Text('Download PDF')),
         ]),
         const Text('Recorded mobile data sessions', style: TextStyle(color: Colors.grey, fontSize: 12)),
         const SizedBox(height: 10),
@@ -1473,7 +1478,7 @@ class _HomeScreenState extends State<HomeScreen> {
       _card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
           const Expanded(child: Text('Call reports', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17))),
-          IconButton(tooltip: 'Download call report PDF', onPressed: _downloadCallReportsPdf, icon: const Icon(Icons.picture_as_pdf, color: Color(0xFF16C7B5))),
+          TextButton.icon(onPressed: _downloadCallReportsPdf, icon: const Icon(Icons.download), label: const Text('Download PDF')),
         ]),
         if (callReports.isEmpty) const Text('No reports recorded yet.', style: TextStyle(color: Colors.grey)),
         ...callReports.take(100).map((r) {
