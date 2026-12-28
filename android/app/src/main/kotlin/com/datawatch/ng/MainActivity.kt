@@ -55,6 +55,44 @@ class MainActivity : FlutterActivity() {
 
                 "getNetworkInfo" -> result.success(getNetworkInfo())
 
+                "requestBalancePermission" -> {
+                    if (checkSelfPermission(Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED) {
+                        result.success(true)
+                    } else {
+                        requestPermissions(arrayOf(Manifest.permission.CALL_PHONE), 1002)
+                        result.success(false)
+                    }
+                }
+
+                "checkBalances" -> {
+                    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+                        result.error("UNSUPPORTED", "Automatic USSD balance checks require Android 8 or later.", null)
+                    } else if (checkSelfPermission(Manifest.permission.CALL_PHONE) != PackageManager.PERMISSION_GRANTED) {
+                        result.error("PERMISSION_REQUIRED", "Phone permission is required to request network balances.", null)
+                    } else {
+                        val baseManager = getSystemService(Context.TELEPHONY_SERVICE) as TelephonyManager
+                        val subId = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) SubscriptionManager.getDefaultDataSubscriptionId() else SubscriptionManager.INVALID_SUBSCRIPTION_ID
+                        val simManager = if (subId != SubscriptionManager.INVALID_SUBSCRIPTION_ID) baseManager.createForSubscriptionId(subId) else baseManager
+                        val handler = Handler(Looper.getMainLooper())
+                        simManager.sendUssdRequest("*310#", object : TelephonyManager.UssdResponseCallback() {
+                            override fun onReceiveUssdResponse(manager: TelephonyManager, request: String, response: CharSequence) {
+                                val airtime = response.toString()
+                                manager.sendUssdRequest("*323#", object : TelephonyManager.UssdResponseCallback() {
+                                    override fun onReceiveUssdResponse(manager2: TelephonyManager, request2: String, response2: CharSequence) {
+                                        result.success(mapOf("airtime" to airtime, "data" to response2.toString()))
+                                    }
+                                    override fun onReceiveUssdResponseFailed(manager2: TelephonyManager, request2: String, failureCode: Int) {
+                                        result.success(mapOf("airtime" to airtime, "data" to "Data balance unavailable (USSD error $failureCode)"))
+                                    }
+                                }, handler)
+                            }
+                            override fun onReceiveUssdResponseFailed(manager: TelephonyManager, request: String, failureCode: Int) {
+                                result.success(mapOf("airtime" to "Airtime balance unavailable (USSD error $failureCode)", "data" to "Data balance not checked"))
+                            }
+                        }, handler)
+                    }
+                }
+
                 "requestPhonePermission" -> {
                     if (checkSelfPermission(Manifest.permission.READ_PHONE_STATE)
                         == PackageManager.PERMISSION_GRANTED
@@ -292,15 +330,13 @@ class MainActivity : FlutterActivity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
 
         if (requestCode == 1001) {
-            if (grantResults.isNotEmpty() &&
-                grantResults[0] == PackageManager.PERMISSION_GRANTED
-            ) {
+            if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
                 startCallListener()
             } else {
-                callEvents?.success(
-                    mapOf("state" to "PERMISSION_REQUIRED")
-                )
+                callEvents?.success(mapOf("state" to "PERMISSION_REQUIRED"))
             }
+        } else if (requestCode == 1002) {
+            // The user can tap Refresh balances again after granting permission.
         }
     }
 
@@ -359,6 +395,9 @@ class MainActivity : FlutterActivity() {
 
             while (stats.hasNextBucket()) {
                 if (!stats.getNextBucket(bucket)) break
+                // NetworkStats uses coarse time buckets. Ignore any bucket that
+                // began before the user's reset so old bytes cannot reappear.
+                if (bucket.startTimeStamp < baseline) continue
 
                 val uid = bucket.uid
                 if (uid < 0 || uid == Process.myUid()) continue
