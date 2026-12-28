@@ -198,10 +198,15 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _toggleGuardian() async {
-    if (guardianActive || blockedPackages.isNotEmpty) {
+    if (guardianBusy) return;
+    if (guardianActive) {
       setState(() => blockedPackages = {});
       await platform.invokeMethod('stopGuardian');
       await _refreshGuardianStatus();
+      return;
+    }
+    if (blockedPackages.isNotEmpty) {
+      await _applyBlockedApps(Set<String>.from(blockedPackages));
       return;
     }
     setState(() => _tab = 2);
