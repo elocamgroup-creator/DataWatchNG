@@ -80,14 +80,18 @@ class MainActivity : FlutterActivity() {
                             voiceManager.sendUssdRequest("*310#", object : TelephonyManager.UssdResponseCallback() {
                                 override fun onReceiveUssdResponse(manager: TelephonyManager, request: String, response: CharSequence) {
                                     val airtime = response.toString()
-                                    dataManager.sendUssdRequest("*323#", object : TelephonyManager.UssdResponseCallback() {
-                                        override fun onReceiveUssdResponse(manager2: TelephonyManager, request2: String, response2: CharSequence) {
-                                            result.success(mapOf("airtime" to airtime, "data" to response2.toString()))
-                                        }
-                                        override fun onReceiveUssdResponseFailed(manager2: TelephonyManager, request2: String, failureCode: Int) {
-                                            result.success(mapOf("airtime" to airtime, "data" to "Data balance unavailable (USSD error $failureCode)"))
-                                        }
-                                    }, handler)
+                                    try {
+                                        dataManager.sendUssdRequest("*323#", object : TelephonyManager.UssdResponseCallback() {
+                                            override fun onReceiveUssdResponse(manager2: TelephonyManager, request2: String, response2: CharSequence) {
+                                                result.success(mapOf("airtime" to airtime, "data" to response2.toString()))
+                                            }
+                                            override fun onReceiveUssdResponseFailed(manager2: TelephonyManager, request2: String, failureCode: Int) {
+                                                result.success(mapOf("airtime" to airtime, "data" to "Data balance unavailable (USSD error $failureCode)"))
+                                            }
+                                        }, handler)
+                                    } catch (error: Exception) {
+                                        result.success(mapOf("airtime" to airtime, "data" to "Data balance unavailable: ${error.message ?: "USSD error"}"))
+                                    }
                                 }
                                 override fun onReceiveUssdResponseFailed(manager: TelephonyManager, request: String, failureCode: Int) {
                                     result.success(mapOf("airtime" to "Airtime balance unavailable (USSD error $failureCode)", "data" to "Data balance not checked"))
