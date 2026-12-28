@@ -11,6 +11,8 @@ import android.app.usage.NetworkStatsManager
 import android.net.TrafficStats
 import android.net.VpnService
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.Process
 import android.provider.Settings
 import android.telephony.PhoneStateListener
@@ -115,7 +117,9 @@ class MainActivity : FlutterActivity() {
                             startActivityForResult(permissionIntent, 2002)
                             result.success("permission_required")
                         } else {
-                            startGuardianService()
+                            Handler(Looper.getMainLooper()).postDelayed({
+                                startGuardianService()
+                            }, 300)
                             result.success("started")
                         }
                     }
