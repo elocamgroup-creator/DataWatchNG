@@ -535,18 +535,76 @@ class _HomeScreenState extends State<HomeScreen> {
     return '$h:$m:$s';
   }
 
+  String _dayKey(DateTime value) =>
+      '${value.year}-${value.month.toString().padLeft(2, '0')}-${value.day.toString().padLeft(2, '0')}';
+
+  List<Map<String, dynamic>> _aggregateDataReports(
+      List<Map<String, dynamic>> source) {
+    final grouped = <String, Map<String, dynamic>>{};
+    for (final report in source) {
+      final start = DateTime.tryParse(report['startAt']?.toString() ?? '');
+      if (start == null) continue;
+      final key = report['periodKey']?.toString() ?? _dayKey(start);
+      final end = DateTime.tryParse(report['endAt']?.toString() ?? '') ?? start;
+      final duration = (report['durationSecs'] as num?)?.toInt() ?? 0;
+      final amount = (report['dataMB'] as num?)?.toDouble() ?? 0;
+      final cost = report['costNGN'] as num?;
+      final row = grouped.putIfAbsent(key, () => {
+        'periodKey': key,
+        'startAt': start.toIso8601String(),
+        'endAt': end.toIso8601String(),
+        'durationSecs': 0,
+        'dataMB': 0.0,
+        'costNGN': 0.0,
+        'costComplete': true,
+        'source': report['source']?.toString() ?? 'background',
+      });
+      final currentStart = DateTime.tryParse(row['startAt']?.toString() ?? '') ?? start;
+      final currentEnd = DateTime.tryParse(row['endAt']?.toString() ?? '') ?? end;
+      if (start.isBefore(currentStart)) row['startAt'] = start.toIso8601String();
+      if (end.isAfter(currentEnd)) row['endAt'] = end.toIso8601String();
+      row['durationSecs'] = (row['durationSecs'] as int) + duration;
+      row['dataMB'] = (row['dataMB'] as double) + amount;
+      if (cost == null) {
+        row['costComplete'] = false;
+      } else {
+        row['costNGN'] = (row['costNGN'] as double) + cost.toDouble();
+      }
+      if (row['source'] != report['source']) row['source'] = 'mixed';
+    }
+
+    final result = grouped.values.map((row) {
+      final copy = Map<String, dynamic>.from(row);
+      final complete = copy.remove('costComplete') == true;
+      if (!complete) copy['costNGN'] = null;
+      return copy;
+    }).toList()
+      ..sort((a, b) => (b['periodKey'] as String).compareTo(a['periodKey'] as String));
+    return result;
+  }
+
   Future<void> _loadReports() async {
     final p = await SharedPreferences.getInstance();
     if (!mounted) return;
+    final loadedData = (p.getStringList('data_reports') ?? [])
+        .map((e) => Map<String, dynamic>.from(jsonDecode(e) as Map))
+        .toList();
+    final aggregatedData = _aggregateDataReports(loadedData);
+    final loadedCalls = (p.getStringList('call_reports') ?? [])
+        .map((e) => Map<String, dynamic>.from(jsonDecode(e) as Map))
+        .toList();
     setState(() {
-      dataReports = (p.getStringList('data_reports') ?? [])
-          .map((e) => Map<String, dynamic>.from(jsonDecode(e) as Map))
-          .toList();
-      callReports = (p.getStringList('call_reports') ?? [])
-          .map((e) => Map<String, dynamic>.from(jsonDecode(e) as Map))
-          .toList();
+      dataReports = aggregatedData;
+      callReports = loadedCalls;
       reportsLoaded = true;
     });
+    if (loadedData.length != aggregatedData.length ||
+        loadedData.any((row) => !row.containsKey('periodKey'))) {
+      await p.setStringList(
+        'data_reports',
+        aggregatedData.map((e) => jsonEncode(e)).toList(),
+      );
+    }
   }
 
   Future<void> _saveReports() async {
@@ -924,17 +982,38 @@ class _HomeScreenState extends State<HomeScreen> {
         final end = DateTime.fromMillisecondsSinceEpoch(endMs);
         final amountMB = addedBytes / (1024 * 1024);
 
-        dataReports.insert(0, {
-          'startAt': start.toIso8601String(),
-          'endAt': end.toIso8601String(),
-          'durationSecs': end.difference(start).inSeconds,
-          'dataMB': amountMB,
-          'costNGN': bundlePrice > 0 && bundleSizeMB > 0
-              ? amountMB * costPerMB
-              : null,
-          'source': 'background',
-        });
-        if (dataReports.length > 500) dataReports.removeLast();
+        final dayKey = _dayKey(start);
+        final duration = end.difference(start).inSeconds;
+        final cost = bundlePrice > 0 && bundleSizeMB > 0
+            ? amountMB * costPerMB
+            : null;
+        final existingIndex = dataReports.indexWhere(
+          (report) => report['periodKey'] == dayKey,
+        );
+        if (existingIndex >= 0) {
+          final current = Map<String, dynamic>.from(dataReports[existingIndex]);
+          current['endAt'] = end.toIso8601String();
+          current['durationSecs'] =
+              ((current['durationSecs'] as num?)?.toInt() ?? 0) + duration;
+          current['dataMB'] =
+              ((current['dataMB'] as num?)?.toDouble() ?? 0) + amountMB;
+          final previousCost = current['costNGN'] as num?;
+          current['costNGN'] = previousCost == null || cost == null
+              ? null
+              : previousCost.toDouble() + cost;
+          dataReports[existingIndex] = current;
+        } else {
+          dataReports.insert(0, {
+            'periodKey': dayKey,
+            'startAt': start.toIso8601String(),
+            'endAt': end.toIso8601String(),
+            'durationSecs': duration,
+            'dataMB': amountMB,
+            'costNGN': cost,
+            'source': 'background',
+          });
+        }
+        if (dataReports.length > 365) dataReports.removeLast();
         await _saveReports();
       }
 
@@ -1298,17 +1377,16 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _downloadDataReportsPdf() async {
     final pdf = pw.Document();
-    final rows = dataReports.map((r) {
-      final start = DateTime.tryParse(r['startAt']?.toString() ?? '');
-      final duration = (r['durationSecs'] as num?)?.toInt() ?? 0;
+    final rows = _aggregateDataReports(dataReports).map((r) {
       final mb = (r['dataMB'] as num?)?.toDouble() ?? 0;
+      final duration = (r['durationSecs'] as num?)?.toInt() ?? 0;
       final cost = r['costNGN'] as num?;
       return [
-        start == null ? 'Unavailable' : _stamp(start),
+        r['periodKey']?.toString() ?? 'Unavailable',
         _duration(duration),
         '${mb.toStringAsFixed(3)} MB',
         cost == null ? 'N/A' : 'NGN ${cost.toStringAsFixed(2)}',
-        r['source'] == 'background' ? 'Background' : 'Live',
+        r['source'] == 'background' ? 'Android mobile counters' : 'Mixed sources',
       ];
     }).toList();
     pdf.addPage(pw.MultiPage(build: (context) => [
@@ -1351,9 +1429,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Widget _dataUsageReportList() {
-    final rows = List<Map<String, dynamic>>.from(dataReports)
-      ..sort((a, b) => (DateTime.tryParse(b['startAt']?.toString() ?? '') ?? DateTime(1970))
-          .compareTo(DateTime.tryParse(a['startAt']?.toString() ?? '') ?? DateTime(1970)));
+    final rows = _aggregateDataReports(dataReports);
     return _card(Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1361,7 +1437,7 @@ class _HomeScreenState extends State<HomeScreen> {
           const Expanded(child: Text('Data usage report', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17))),
           TextButton.icon(onPressed: _downloadDataReportsPdf, icon: const Icon(Icons.download), label: const Text('Download PDF')),
         ]),
-        const Text('Recorded mobile data sessions', style: TextStyle(color: Colors.grey, fontSize: 12)),
+        const Text('Daily totals from Android mobile download + upload counters', style: TextStyle(color: Colors.grey, fontSize: 12)),
         const SizedBox(height: 10),
         if (rows.isEmpty)
           const Text('No data usage sessions recorded yet.', style: TextStyle(color: Colors.grey))
@@ -1377,7 +1453,7 @@ class _HomeScreenState extends State<HomeScreen> {
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(color: const Color(0xFF0B1625), borderRadius: BorderRadius.circular(12), border: Border.all(color: const Color(0xFF26364A))),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(start == null ? 'Timestamp unavailable' : _stamp(start), style: const TextStyle(fontWeight: FontWeight.bold)),
+                Text(r['periodKey']?.toString() ?? (start == null ? 'Date unavailable' : _dayKey(start)), style: const TextStyle(fontWeight: FontWeight.bold)),
                 const SizedBox(height: 8),
                 Wrap(spacing: 16, runSpacing: 8, children: [
                   Text('Data: ${mb.toStringAsFixed(3)} MB'),
@@ -1385,7 +1461,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   Text(cost == null ? 'Cost: tariff N/A' : 'Cost: ₦${cost.toStringAsFixed(2)}'),
                 ]),
                 const SizedBox(height: 5),
-                Text('Source: ${r['source'] == 'background' ? 'Background monitor' : 'Live monitor'}  •  End: ${end == null ? 'N/A' : _stamp(end)}', style: const TextStyle(color: Colors.grey, fontSize: 11)),
+                Text('Monitoring window: ${start == null ? 'N/A' : _stamp(start)} – ${end == null ? 'N/A' : _stamp(end)}  •  Samples grouped by day', style: const TextStyle(color: Colors.grey, fontSize: 11)),
               ]),
             );
           }),
