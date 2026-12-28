@@ -830,7 +830,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 Text("Signal • $signalStatus",
                     style: const TextStyle(color: Colors.grey, fontSize: 12)),
                 const SizedBox(height: 8),
-                _row('Available airtime', balanceMode == 'Automatic' ? airtimeBalanceDisplay : (airtimeBalanceConfigured ? '₦${startingAirtimeBalance.toStringAsFixed(2)} (manual)' : 'Not entered')),
+                _row('Available airtime', balanceMode == 'Automatic' ? airtimeBalanceDisplay : (airtimeBalanceConfigured ? '₦${(voicePerSecond > 0 ? _estimatedAirtimeRemaining : startingAirtimeBalance).toStringAsFixed(2)} (manual estimate)' : 'Not entered')),
                 _row('Available data', balanceMode == 'Automatic' ? dataBalanceDisplay : (double.tryParse(dataBalanceController.text) != null && (double.tryParse(dataBalanceController.text) ?? 0) > 0 ? '${dataBalanceController.text} MB (manual)' : 'Not entered')),
                 if (balanceMode == 'Automatic')
                   Align(
@@ -1887,7 +1887,7 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
             const SizedBox(height: 8),
             const Text(
-              'Network detection is automatic. Enter your actual bundle and voice tariff details for estimates.',
+              'Network and active SIM detection are automatic. Automatic balances use the network balance shortcodes; the result depends on carrier response and selected SIMs. Manual mode uses the values you enter.',
               style: TextStyle(color: Colors.grey, fontSize: 12),
             ),
           ],
