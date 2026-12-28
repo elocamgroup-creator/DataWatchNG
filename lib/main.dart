@@ -2208,7 +2208,7 @@ class _HomeScreenState extends State<HomeScreen> {
               hint: const Text('Choose a PAYG data rate'),
               items: const [1, 1.5, 2, 2.5, 3, 3.07, 3.5, 4, 4.5, 4.6, 5, 6, 7.5, 10, 12, 15, 20, 25, 30, 40, 50, 75, 100]
                   .map((rate) => DropdownMenuItem<double>(
-                        value: rate,
+                        value: rate.toDouble(),
                         child: Text('₦${rate.toStringAsFixed(rate == rate.roundToDouble() ? 0 : 2)} / MB'),
                       )).toList(),
               onChanged: (value) {
