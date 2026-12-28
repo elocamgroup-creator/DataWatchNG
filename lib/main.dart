@@ -52,6 +52,10 @@ class _HomeScreenState extends State<HomeScreen> {
   String? appUsageError;
   int appUsagePeriodDays = 30;
   bool monitoring = true;
+  bool guardianActive = false;
+  bool guardianBusy = false;
+  bool bundleConfigured = false;
+  double alertThreshold = 80;
 
   Timer? _timer;
   StreamSubscription<dynamic>? _callSubscription;
@@ -99,6 +103,11 @@ class _HomeScreenState extends State<HomeScreen> {
       bundleSizeMB = p.getDouble('size') ?? 2048;
       voicePerSecond = p.getDouble('voice_per_second') ?? 0;
       monitoring = p.getBool('monitoring_enabled') ?? true;
+      bundleConfigured = p.containsKey('price') &&
+          p.containsKey('size') &&
+          (p.getDouble('price') ?? 0) > 0 &&
+          (p.getDouble('size') ?? 0) > 0;
+      alertThreshold = p.getDouble('alert_threshold') ?? 80;
 
       priceController.text = bundlePrice.toStringAsFixed(2);
       sizeController.text = bundleSizeMB.toStringAsFixed(2);
@@ -118,6 +127,7 @@ class _HomeScreenState extends State<HomeScreen> {
     await p.setDouble('price', bundlePrice);
     await p.setDouble('size', bundleSizeMB);
     await p.setDouble('voice_per_second', voicePerSecond);
+    bundleConfigured = bundlePrice > 0 && bundleSizeMB > 0;
 
     if (mounted) {
       setState(() {});
@@ -125,6 +135,57 @@ class _HomeScreenState extends State<HomeScreen> {
         const SnackBar(content: Text('Settings saved')),
       );
     }
+  }
+
+  Future<void> _refreshGuardianStatus() async {
+    try {
+      final active = await platform.invokeMethod<bool>('isGuardianActive') ?? false;
+      if (mounted && active != guardianActive) {
+        setState(() => guardianActive = active);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _toggleGuardian() async {
+    if (guardianBusy) return;
+    setState(() => guardianBusy = true);
+    try {
+      if (guardianActive) {
+        await platform.invokeMethod('stopGuardian');
+        if (mounted) setState(() => guardianActive = false);
+      } else {
+        final response = await platform.invokeMethod<String>('startGuardian');
+        await _refreshGuardianStatus();
+        if (mounted && response == 'permission_required') {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Approve the Android VPN permission to enable Network Guardian.'),
+              duration: Duration(seconds: 5),
+            ),
+          );
+        }
+      }
+    } on PlatformException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Network Guardian could not start: ${e.message ?? "Unavailable"}')),
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Network Guardian is unavailable on this device.')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => guardianBusy = false);
+    }
+  }
+
+  Future<void> _saveAlertThreshold(double value) async {
+    setState(() => alertThreshold = value);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setDouble('alert_threshold', value);
   }
 
   Future<void> _refreshNetwork() async {
@@ -164,7 +225,10 @@ class _HomeScreenState extends State<HomeScreen> {
     _timer?.cancel();
 
     _timer = Timer.periodic(const Duration(seconds: 1), (_) async {
-      if (DateTime.now().second % 5 == 0) _loadBackgroundUsage();
+      if (DateTime.now().second % 5 == 0) {
+        _loadBackgroundUsage();
+        _refreshGuardianStatus();
+      }
       if (!monitoring) return;
 
       try {
@@ -351,6 +415,8 @@ class _HomeScreenState extends State<HomeScreen> {
       'Live',
       'Apps',
       'Call',
+      'Smart Alerts',
+      'Network Guardian',
       'Reports',
       'Calculator',
       'Settings'
@@ -432,8 +498,10 @@ class _HomeScreenState extends State<HomeScreen> {
     if (_tab == 1) return _live();
     if (_tab == 2) return _apps();
     if (_tab == 3) return _call();
-    if (_tab == 4) return _reports();
-    if (_tab == 5) return _calculator();
+    if (_tab == 4) return _smartAlerts();
+    if (_tab == 5) return _guardian();
+    if (_tab == 6) return _reports();
+    if (_tab == 7) return _calculator();
     return _settings();
   }
 
@@ -858,6 +926,149 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
     );
   }
+
+  Widget _smartAlerts() {
+    final now = DateTime.now();
+    final monthReports = dataReports.where((report) {
+      final date = DateTime.tryParse(report['startAt']?.toString() ?? '');
+      return date != null && date.year == now.year && date.month == now.month;
+    }).toList();
+    final recordedMB = monthReports.fold<double>(
+      0,
+      (sum, report) => sum + ((report['dataMB'] as num?)?.toDouble() ?? 0),
+    );
+    final usagePercent = bundleConfigured && bundleSizeMB > 0
+        ? (recordedMB / bundleSizeMB) * 100
+        : 0.0;
+    final thresholdReached = bundleConfigured && usagePercent >= alertThreshold;
+    final nearLimit = bundleConfigured && usagePercent >= 90;
+    final limitReached = bundleConfigured && usagePercent >= 100;
+
+    return Column(children: [
+      _card(Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('SMART DATA ALERTS',
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
+          const SizedBox(height: 8),
+          if (!bundleConfigured)
+            const Text(
+              'Set your actual bundle price and size in Settings to activate bundle alerts. No allowance is assumed.',
+              style: TextStyle(color: Colors.orange),
+            )
+          else ...[
+            Text('Configured bundle: ${bundleSizeMB.toStringAsFixed(0)} MB'),
+            Text('Recorded usage this month: ${recordedMB.toStringAsFixed(2)} MB'),
+            const SizedBox(height: 10),
+            LinearProgressIndicator(
+              value: (usagePercent / 100).clamp(0.0, 1.0),
+              color: limitReached ? Colors.red : (nearLimit ? Colors.orange : const Color(0xFF16C7B5)),
+              backgroundColor: const Color(0xFF22302A),
+            ),
+            const SizedBox(height: 8),
+            Text('Recorded usage: ${usagePercent.toStringAsFixed(1)}%'),
+            const SizedBox(height: 12),
+            Text(
+              limitReached
+                  ? 'Bundle limit reached based on recorded DataWatch usage.'
+                  : nearLimit
+                      ? 'Warning: recorded usage has reached 90% of the configured bundle.'
+                      : thresholdReached
+                          ? 'Your selected alert threshold has been reached.'
+                          : 'Usage is below your selected alert threshold.',
+              style: TextStyle(
+                color: limitReached || nearLimit || thresholdReached
+                    ? Colors.orange
+                    : const Color(0xFF16C7B5),
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            const SizedBox(height: 12),
+            Text('Alert threshold: ${alertThreshold.round()}%'),
+            Slider(
+              value: alertThreshold,
+              min: 50,
+              max: 95,
+              divisions: 9,
+              label: '${alertThreshold.round()}%',
+              onChanged: _saveAlertThreshold,
+            ),
+          ],
+          const SizedBox(height: 8),
+          const Text(
+            'Alerts use DataWatch background-monitor reports recorded on this device. They may not include usage from periods when monitoring was off or Android counters were unavailable; compare with your mobile operator balance.',
+            style: TextStyle(color: Colors.grey, fontSize: 12),
+          ),
+        ],
+      )),
+      _card(Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('CALL ALERTS',
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17)),
+          Text(callActive
+              ? 'A phone-state session is currently active: ${_duration(callSecs)}.'
+              : 'No phone-state call session is currently active.'),
+          const Text(
+            'Call time is based on Android phone-state events and may include dialling. It does not confirm answered or billed duration.',
+            style: TextStyle(color: Colors.grey, fontSize: 12),
+          ),
+        ],
+      )),
+    ]);
+  }
+
+  Widget _guardian() => _card(Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('NETWORK GUARDIAN',
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
+          const SizedBox(height: 10),
+          Row(children: [
+            Icon(
+              guardianActive ? Icons.shield : Icons.shield_outlined,
+              color: guardianActive ? const Color(0xFF16C7B5) : Colors.grey,
+              size: 30,
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                guardianActive ? 'Protection is active' : 'Protection is off',
+                style: TextStyle(
+                  fontWeight: FontWeight.bold,
+                  color: guardianActive ? const Color(0xFF16C7B5) : Colors.white,
+                ),
+              ),
+            ),
+          ]),
+          const SizedBox(height: 12),
+          ElevatedButton(
+            onPressed: guardianBusy ? null : _toggleGuardian,
+            style: ElevatedButton.styleFrom(
+              backgroundColor: guardianActive ? Colors.redAccent : const Color(0xFF16C7B5),
+              foregroundColor: guardianActive ? Colors.white : Colors.black,
+              minimumSize: const Size(double.infinity, 48),
+            ),
+            child: Text(guardianBusy
+                ? 'Please wait...'
+                : guardianActive
+                    ? 'Stop Network Guardian'
+                    : 'Start Network Guardian'),
+          ),
+          const SizedBox(height: 12),
+          const Text(
+            'When enabled, Android routes device internet traffic through a local VPN that discards packets. This blocks network access for the whole device, not just selected apps. Android will ask you to approve the VPN connection. Only one VPN can be active at a time.',
+            style: TextStyle(color: Colors.grey, fontSize: 12),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            guardianActive
+                ? 'Stop Guardian here to restore normal network access.'
+                : 'Start Guardian only when you intend to block all device internet access.',
+            style: const TextStyle(color: Colors.orange, fontWeight: FontWeight.w600),
+          ),
+        ],
+      ));
 
   Widget _reports() {
     final now = DateTime.now();
