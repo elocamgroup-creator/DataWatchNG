@@ -284,6 +284,7 @@ class _HomeScreenState extends State<HomeScreen> {
   double bundlePrice = 0;
   double bundleSizeMB = 2048;
   double voicePerSecond = 0;
+  double paygDataRatePerMB = 0;
   double startingAirtimeBalance = 0;
   bool airtimeBalanceConfigured = false;
   DateTime? airtimeBalanceSetAt;
@@ -296,6 +297,7 @@ class _HomeScreenState extends State<HomeScreen> {
   final priceController = TextEditingController();
   final sizeController = TextEditingController();
   final voiceController = TextEditingController();
+  final paygDataRateController = TextEditingController();
 
   @override
   void initState() {
@@ -324,6 +326,7 @@ class _HomeScreenState extends State<HomeScreen> {
       bundlePrice = p.getDouble('price') ?? 0;
       bundleSizeMB = p.getDouble('size') ?? 2048;
       voicePerSecond = p.getDouble('voice_per_second') ?? 0;
+      paygDataRatePerMB = p.getDouble('payg_data_rate_per_mb') ?? 0;
       startingAirtimeBalance = p.getDouble('airtime_balance') ?? 0;
       airtimeBalanceConfigured = p.containsKey('airtime_balance');
       final balanceSetMs = p.getInt('airtime_balance_set_at');
@@ -338,6 +341,7 @@ class _HomeScreenState extends State<HomeScreen> {
       final displaySize = bundleSizeUnit == 'GB' ? bundleSizeMB / 1024 : bundleSizeMB;
       sizeController.text = displaySize.toStringAsFixed(2);
       voiceController.text = (voicePerSecond * 100).toStringAsFixed(2);
+      paygDataRateController.text = paygDataRatePerMB > 0 ? paygDataRatePerMB.toStringAsFixed(2) : '';
       airtimeBalanceDisplay = p.getString('automatic_airtime_display') ?? 'Not checked';
       dataBalanceDisplay = p.getString('automatic_data_display') ?? 'Not checked';
       final automaticAirtime = p.getDouble('automatic_airtime_naira');
@@ -357,6 +361,7 @@ class _HomeScreenState extends State<HomeScreen> {
     bundleSizeMB = bundleSizeUnit == 'GB' ? enteredSize * 1024 : enteredSize;
     // Settings is entered in kobo/second; call-cost calculations use naira/second.
     voicePerSecond = (double.tryParse(voiceController.text) ?? 0) / 100;
+    paygDataRatePerMB = double.tryParse(paygDataRateController.text) ?? 0;
     final enteredAirtime = double.tryParse(airtimeController.text.trim());
     final updateAirtimeBaseline = enteredAirtime != null &&
         (!airtimeBalanceConfigured || enteredAirtime != startingAirtimeBalance);
@@ -373,6 +378,7 @@ class _HomeScreenState extends State<HomeScreen> {
     await p.setDouble('size', bundleSizeMB);
     await p.setString('bundle_size_unit', bundleSizeUnit);
     await p.setDouble('voice_per_second', voicePerSecond);
+    await p.setDouble('payg_data_rate_per_mb', paygDataRatePerMB);
     await p.setString('balance_mode', balanceMode);
     await p.setDouble('manual_data_balance_mb', double.tryParse(dataBalanceController.text) ?? 0);
     if (updateAirtimeBaseline) {
@@ -870,6 +876,7 @@ class _HomeScreenState extends State<HomeScreen> {
     priceController.dispose();
     sizeController.dispose();
     voiceController.dispose();
+    paygDataRateController.dispose();
     airtimeController.dispose();
     dataBalanceController.dispose();
     super.dispose();
@@ -1187,7 +1194,8 @@ class _HomeScreenState extends State<HomeScreen> {
             _row('Upload speed', _formatRate(uploadMBs)),
             const Divider(),
             _row('Session traffic', '${totalMB.toStringAsFixed(2)} MB'),
-            _row('Cost per MB', bundlePrice > 0 && bundleSizeMB > 0 ? '₦${costPerMB.toStringAsFixed(4)}' : 'Configure bundle price and size'),
+            _row('Bundle cost per MB', bundlePrice > 0 && bundleSizeMB > 0 ? '₦${costPerMB.toStringAsFixed(4)}' : 'Configure bundle price and size'),
+            _row('PAYG rate per MB', paygDataRatePerMB > 0 ? '₦${paygDataRatePerMB.toStringAsFixed(2)}' : 'Not configured'),
             _row('Estimated session data cost', bundlePrice > 0 && bundleSizeMB > 0 ? '₦${totalCost.toStringAsFixed(2)}' : 'Unavailable — tariff not configured'),
             _row("Background total since monitoring started",
                 "${backgroundReceivedMB.toStringAsFixed(2)} MB received, ${backgroundSentMB.toStringAsFixed(2)} MB sent"),
@@ -2117,12 +2125,63 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             ],
             const SizedBox(height: 8),
-            const Text('Voice Tariff (kobo per second, if known)'),
+            const Text('Recommended voice tariffs (kobo/second)'),
+            DropdownButton<double>(
+              value: const [11, 15, 20, 25, 30, 33, 40, 50, 60, 100]
+                      .contains(double.tryParse(voiceController.text))
+                  ? double.tryParse(voiceController.text)
+                  : null,
+              isExpanded: true,
+              hint: const Text('Choose a call tariff'),
+              items: const [11, 15, 20, 25, 30, 33, 40, 50, 60, 100]
+                  .map((rate) => DropdownMenuItem<double>(
+                        value: rate.toDouble(),
+                        child: Text('$rate kobo/sec'),
+                      )).toList(),
+              onChanged: (value) {
+                if (value != null) setState(() => voiceController.text = value.toStringAsFixed(2));
+              },
+            ),
             TextField(
               controller: voiceController,
               keyboardType: const TextInputType.numberWithOptions(decimal: true),
               decoration: const InputDecoration(
-                  border: OutlineInputBorder(), hintText: 'e.g. 15.00 kobo/sec; 0 if unknown'),
+                border: OutlineInputBorder(),
+                labelText: 'Your actual voice tariff (kobo/sec)',
+                hintText: 'Enter the rate shown by your network',
+              ),
+            ),
+            const SizedBox(height: 12),
+            const Text('Recommended PAYG data tariffs (₦/MB)'),
+            DropdownButton<double>(
+              value: const [0.5, 1, 1.5, 2, 3.07, 4.6, 5, 7.5, 10, 15, 20]
+                      .contains(double.tryParse(paygDataRateController.text))
+                  ? double.tryParse(paygDataRateController.text)
+                  : null,
+              isExpanded: true,
+              hint: const Text('Choose a PAYG data rate'),
+              items: const [0.5, 1, 1.5, 2, 3.07, 4.6, 5, 7.5, 10, 15, 20]
+                  .map((rate) => DropdownMenuItem<double>(
+                        value: rate,
+                        child: Text('₦${rate.toStringAsFixed(rate == rate.roundToDouble() ? 0 : 2)} / MB'),
+                      )).toList(),
+              onChanged: (value) {
+                if (value != null) setState(() => paygDataRateController.text = value.toString());
+              },
+            ),
+            TextField(
+              controller: paygDataRateController,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              decoration: const InputDecoration(
+                border: OutlineInputBorder(),
+                labelText: 'Your actual PAYG data tariff (₦/MB)',
+                hintText: 'Enter the rate shown by your network',
+              ),
+            ),
+            const SizedBox(height: 6),
+            const Text(
+              'Use PAYG only when your bundle is exhausted or the operator confirms out-of-bundle charging. Bundle cost is calculated separately from your bundle price and size.',
+              style: TextStyle(color: Colors.orangeAccent, fontSize: 12),
             ),
             const SizedBox(height: 12),
             ElevatedButton(
