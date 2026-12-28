@@ -33,6 +33,7 @@ class DataWatchService : Service() {
         super.onCreate()
         createNotificationChannel()
         startForeground(NOTIFICATION_ID, buildNotification())
+        resetTrafficBaseline()
         sampleTraffic()
         handler.postDelayed(sampler, INTERVAL_MS)
     }
@@ -42,6 +43,18 @@ class DataWatchService : Service() {
         flags: Int,
         startId: Int
     ): Int = START_STICKY
+
+    private fun resetTrafficBaseline() {
+        val rx = TrafficStats.getMobileRxBytes()
+        val tx = TrafficStats.getMobileTxBytes()
+        if (rx < 0 || tx < 0) return
+
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+            .putLong("last_rx", rx)
+            .putLong("last_tx", tx)
+            .putLong("last_sample_time", System.currentTimeMillis())
+            .apply()
+    }
 
     private fun sampleTraffic() {
         val rx = TrafficStats.getMobileRxBytes()
