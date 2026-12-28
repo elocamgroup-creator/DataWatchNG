@@ -65,7 +65,7 @@ class MainActivity : FlutterActivity() {
                 }
 
                 "checkAirtimeBalance" -> sendBalanceUssd("*310#", result)
-                "checkDataBalance" -> sendBalanceUssd("*323#", result)
+                "checkDataBalance" -> sendDataBalanceUssd(result)
 
                 "checkBalances" -> {
                     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
@@ -244,6 +244,39 @@ class MainActivity : FlutterActivity() {
                 callEvents = null
             }
         })
+    }
+
+    private fun sendDataBalanceUssd(result: MethodChannel.Result) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            result.error("UNSUPPORTED", "Requires Android 8 or later.", null)
+            return
+        }
+        if (checkSelfPermission(Manifest.permission.CALL_PHONE) != PackageManager.PERMISSION_GRANTED) {
+            result.error("PERMISSION_REQUIRED", "Phone permission is required.", null)
+            return
+        }
+        try {
+            val base = getSystemService(Context.TELEPHONY_SERVICE) as TelephonyManager
+            val subId = SubscriptionManager.getDefaultDataSubscriptionId()
+            val manager = if (subId != SubscriptionManager.INVALID_SUBSCRIPTION_ID) {
+                base.createForSubscriptionId(subId)
+            } else {
+                base
+            }
+            val operator = ((manager.simOperatorName ?: "") + " " +
+                (manager.networkOperatorName ?: "")).lowercase()
+            val code = when {
+                operator.contains("mtn") -> "*323*4#"
+                operator.contains("airtel") -> "*323*1#"
+                operator.contains("glo") -> "*323*0#"
+                operator.contains("9mobile") || operator.contains("t2") ||
+                    operator.contains("etisalat") -> "*323#"
+                else -> "*323#"
+            }
+            sendBalanceUssd(code, result)
+        } catch (error: Exception) {
+            result.error("USSD_FAILED", error.message ?: "Could not detect the active data network.", null)
+        }
     }
 
     private fun sendBalanceUssd(code: String, result: MethodChannel.Result) {
