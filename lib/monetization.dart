@@ -417,6 +417,11 @@ class _RemoveAdsPanelState extends State<RemoveAdsPanel> {
                 onPressed: _busy ? null : _restore,
                 child: const Text('Restore purchase'),
               ),
+            if (DataWatchMonetization.privacyOptionsRequired)
+              TextButton(
+                onPressed: DataWatchMonetization.showPrivacyOptions,
+                child: const Text('Advertising privacy options'),
+              ),
           ],
         ),
       ),
