@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'monetization.dart';
 import 'package:material_ui/material_ui.dart';
 import 'brand_splash_screen.dart';
 import 'package:flutter/services.dart';
@@ -7,7 +8,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 
-void main() => runApp(const DataWatchApp());
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await DataWatchMonetization.initialize();
+  runApp(const DataWatchApp());
+}
 
 class DataWatchApp extends StatelessWidget {
   const DataWatchApp({super.key});
@@ -37,7 +42,7 @@ class AgreementGate extends StatefulWidget {
 }
 
 class _AgreementGateState extends State<AgreementGate> {
-  static const String _agreementVersion = '1.0';
+  static const String _agreementVersion = '1.1';
   static const String _acceptedVersionKey = 'accepted_licence_version';
   bool _loading = true;
   bool _accepted = false;
@@ -153,6 +158,10 @@ class _AgreementGateState extends State<AgreementGate> {
                     _agreementSection(
                       '7. CONTACT',
                       'For questions about these terms or DataWatchNG, contact ELoCAM at elocamgroup@gmail.com.',
+                    ),
+                    _agreementSection(
+                      '8. ADVERTISING AND OPTIONAL PURCHASES',
+                      'DataWatchNG may display banner, full-screen and optional rewarded advertisements supplied by Google Mobile Ads, and clearly labelled sponsored business placements. The advertising provider may process device identifiers, IP address, approximate location, app interactions and diagnostics to deliver, measure and prevent invalid advertising. Advertising is configured to remain inactive until ELoCAM supplies valid production account identifiers and enables it. An optional one-time Remove Ads purchase may be offered through Google Play. Purchases are processed by Google Play and are only recognised after secure verification. You can continue using the core app without making a purchase. Advertising and purchase availability may vary by region and device.',
                     ),
                     const SizedBox(height: 8),
                   ],
@@ -939,7 +948,11 @@ class _HomeScreenState extends State<HomeScreen> {
                     color: _tab == i ? Colors.black : Colors.white,
                     fontWeight: FontWeight.bold,
                   ),
-                  onSelected: (_) => setState(() => _tab = i),
+                  onSelected: (_) {
+                    if (_tab == i) return;
+                    setState(() => _tab = i);
+                    DataWatchMonetization.maybeShowInterstitial();
+                  },
                 ),
               ),
             ),
@@ -962,6 +975,7 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             ),
           ),
+          const DataWatchBanner(),
         ],
       ),
     );
@@ -1180,6 +1194,8 @@ class _HomeScreenState extends State<HomeScreen> {
               ],
             ),
           ),
+          const SponsoredBusinessFeed(),
+          const BusinessAdvertisingPanel(),
         ],
       );
 
@@ -2249,6 +2265,9 @@ class _HomeScreenState extends State<HomeScreen> {
               'Network and active SIM detection are automatic. Data balance is requested using the detected network and active data SIM. Manual mode uses the values you enter.',
               style: TextStyle(color: Colors.grey, fontSize: 12),
             ),
+            const SizedBox(height: 16),
+            const RemoveAdsPanel(),
+            const BusinessAdvertisingPanel(),
           ],
         ),
       );
