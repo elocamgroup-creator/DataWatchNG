@@ -64,11 +64,9 @@ class _HomeScreenState extends State<HomeScreen> {
   int callSecs = 0;
   bool callActive = false;
 
-  DateTime? _dataIntervalStart;
   DateTime? _callStartTime;
   List<Map<String, dynamic>> dataReports = [];
   List<Map<String, dynamic>> callReports = [];
-  double _pendingDataMB = 0;
 
   double bundlePrice = 0;
   double bundleSizeMB = 2048;
@@ -265,28 +263,6 @@ class _HomeScreenState extends State<HomeScreen> {
     });
 
     platform.invokeMethod('requestPhonePermission').catchError((_) => false);
-  }
-
-  Future<void> _flushDataReport() async {
-    final start = _dataIntervalStart;
-    final end = DateTime.now();
-    final amount = _pendingDataMB;
-    if (start == null) return;
-
-    _dataIntervalStart = end;
-    _pendingDataMB = 0;
-    if (amount <= 0) return;
-
-    dataReports.insert(0, {
-      'startAt': start.toIso8601String(),
-      'endAt': end.toIso8601String(),
-      'durationSecs': end.difference(start).inSeconds,
-      'dataMB': amount,
-      'costNGN':
-          bundlePrice > 0 && bundleSizeMB > 0 ? amount * costPerMB : null,
-    });
-    if (dataReports.length > 500) dataReports.removeLast();
-    await _saveReports();
   }
 
   Future<void> _recordCallReport() async {
