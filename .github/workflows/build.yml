@@ -1,4 +1,8 @@
 name: Build DataWatch APK
+
+concurrency:
+  group: android-build-${{ github.ref }}
+  cancel-in-progress: true
 on:
   push:
     branches: [ main ]
@@ -13,6 +17,7 @@ jobs:
           flutter-version: '3.50.4'
           channel: 'stable'
       - run: flutter pub get
+      - run: flutter analyze
       - run: flutter build apk --release
       - uses: actions/upload-artifact@v4
         with:
