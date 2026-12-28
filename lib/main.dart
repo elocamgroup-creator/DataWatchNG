@@ -10,8 +10,14 @@ import 'package:printing/printing.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await DataWatchMonetization.initialize();
   runApp(const DataWatchApp());
+  // Keep optional advertising/consent SDK startup out of the critical launch path.
+  // Ads are disabled by default; when explicitly enabled, initialize after the first frame.
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (DataWatchMonetization.enabled) {
+      DataWatchMonetization.initialize();
+    }
+  });
 }
 
 class DataWatchApp extends StatelessWidget {
