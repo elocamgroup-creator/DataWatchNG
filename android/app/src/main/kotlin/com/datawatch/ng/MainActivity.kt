@@ -137,6 +137,24 @@ class MainActivity : FlutterActivity() {
                     result.success(baseline)
                 }
 
+                "resetBackgroundMonitoringSession" -> {
+                    val rx = TrafficStats.getMobileRxBytes()
+                    val tx = TrafficStats.getMobileTxBytes()
+                    if (rx < 0 || tx < 0) {
+                        result.success(false)
+                    } else {
+                        getSharedPreferences("datawatch_monitoring", Context.MODE_PRIVATE).edit()
+                            .putLong("session_base_rx", rx)
+                            .putLong("session_base_tx", tx)
+                            .putLong("session_start_time", android.os.SystemClock.elapsedRealtime())
+                            .putLong("background_rx_total", 0L)
+                            .putLong("background_tx_total", 0L)
+                            .putLong("last_sample_time", System.currentTimeMillis())
+                            .apply()
+                        result.success(true)
+                    }
+                }
+
                 "getBackgroundUsage" -> {
                     val prefs = getSharedPreferences("datawatch_monitoring", Context.MODE_PRIVATE)
                     result.success(
