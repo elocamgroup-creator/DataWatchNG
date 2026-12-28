@@ -16,6 +16,7 @@ import android.os.Looper
 import android.os.Process
 import android.provider.Settings
 import android.telephony.PhoneStateListener
+import android.telephony.SignalStrength
 import android.telephony.SubscriptionManager
 import android.telephony.TelephonyManager
 import io.flutter.embedding.android.FlutterActivity
@@ -31,6 +32,7 @@ class MainActivity : FlutterActivity() {
     private var callEvents: EventChannel.EventSink? = null
     private var phoneListener: PhoneStateListener? = null
     private var telephonyManager: TelephonyManager? = null
+    private var signalStatus: String = "Unavailable"
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -215,12 +217,35 @@ class MainActivity : FlutterActivity() {
 
                     callEvents?.success(mapOf("state" to status))
                 }
+
+                override fun onSignalStrengthsChanged(signalStrength: SignalStrength?) {
+                    val level = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                        signalStrength?.level ?: 0
+                    } else {
+                        val asu = signalStrength?.gsmSignalStrength ?: 99
+                        when {
+                            asu in 20..31 -> 4
+                            asu in 15..19 -> 3
+                            asu in 8..14 -> 2
+                            asu in 1..7 -> 1
+                            else -> 0
+                        }
+                    }
+                    signalStatus = when (level) {
+                        4 -> "Excellent"
+                        3 -> "Good"
+                        2 -> "Fair"
+                        1 -> "Weak"
+                        else -> "Very weak"
+                    }
+                }
             }
 
             @Suppress("DEPRECATION")
             telephonyManager?.listen(
                 phoneListener,
-                PhoneStateListener.LISTEN_CALL_STATE
+                PhoneStateListener.LISTEN_CALL_STATE or
+                    PhoneStateListener.LISTEN_SIGNAL_STRENGTHS
             )
         } catch (_: Exception) {
             callEvents?.success(mapOf("state" to "UNAVAILABLE"))
@@ -382,7 +407,8 @@ class MainActivity : FlutterActivity() {
             "operator" to "Unknown",
             "simOperator" to "Unknown",
             "simCount" to 0,
-            "dataSim" to "Unknown"
+            "dataSim" to "Unknown",
+            "signal" to signalStatus
         )
 
         if (checkSelfPermission(Manifest.permission.READ_PHONE_STATE)
