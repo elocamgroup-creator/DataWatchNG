@@ -1212,24 +1212,30 @@ class _HomeScreenState extends State<HomeScreen> {
       final rx = (result['rxBytes'] as num?)?.toInt() ?? 0;
       final tx = (result['txBytes'] as num?)?.toInt() ?? 0;
       final sampleTime = (result['lastSampleTime'] as num?)?.toInt() ?? 0;
+      final sessionStart = (result['sessionStartElapsed'] as num?)?.toInt() ?? 0;
 
       if (!reportsLoaded) await _loadReports();
       final prefs = await SharedPreferences.getInstance();
-      if (!prefs.containsKey('background_display_base_rx') ||
-          !prefs.containsKey('background_display_base_tx')) {
-        await prefs.setInt('background_display_base_rx', rx);
-        await prefs.setInt('background_display_base_tx', tx);
+      final previousSession = prefs.getInt('background_session_start_elapsed') ?? -1;
+      final newSession = sessionStart > 0 && sessionStart != previousSession;
+      if (newSession) {
+        // Discard saved totals from an earlier service run. Native counters are
+        // now measured from the current foreground-monitoring session baseline.
+        await prefs.setInt('background_session_start_elapsed', sessionStart);
+        await prefs.setInt('background_display_base_rx', 0);
+        await prefs.setInt('background_display_base_tx', 0);
+        await prefs.setInt('smart_alerts_base_rx', 0);
+        await prefs.setInt('smart_alerts_base_tx', 0);
+        await prefs.setInt('reported_background_rx', rx);
+        await prefs.setInt('reported_background_tx', tx);
+        await prefs.setInt('reported_background_time', sampleTime);
       }
-      if (!prefs.containsKey('smart_alerts_base_rx') ||
-          !prefs.containsKey('smart_alerts_base_tx')) {
-        await prefs.setInt('smart_alerts_base_rx', rx);
-        await prefs.setInt('smart_alerts_base_tx', tx);
-      }
-      backgroundBaselineRx = prefs.getInt('background_display_base_rx') ?? rx;
-      backgroundBaselineTx = prefs.getInt('background_display_base_tx') ?? tx;
-      smartAlertsBaselineRx = prefs.getInt('smart_alerts_base_rx') ?? rx;
-      smartAlertsBaselineTx = prefs.getInt('smart_alerts_base_tx') ?? tx;
-      final hasBaseline = prefs.containsKey('reported_background_rx') &&
+      backgroundBaselineRx = 0;
+      backgroundBaselineTx = 0;
+      smartAlertsBaselineRx = prefs.getInt('smart_alerts_base_rx') ?? 0;
+      smartAlertsBaselineTx = prefs.getInt('smart_alerts_base_tx') ?? 0;
+      final hasBaseline = !newSession &&
+          prefs.containsKey('reported_background_rx') &&
           prefs.containsKey('reported_background_tx') &&
           prefs.containsKey('reported_background_time');
 
