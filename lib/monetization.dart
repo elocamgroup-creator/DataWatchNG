@@ -41,6 +41,8 @@ class DataWatchMonetization {
       value.startsWith('ca-app-pub-') && value.contains('/');
 
   static Future<void> initialize() async {
+    final savedPrefs = await SharedPreferences.getInstance();
+    adsRemoved.value = savedPrefs.getBool('datawatch_remove_ads') ?? false;
     if (!enabled ||
         !_validAdUnit(bannerId) ||
         !_validAdUnit(interstitialId) ||
@@ -84,6 +86,7 @@ class DataWatchMonetization {
     });
   }
 
+  static final ValueNotifier<bool> adsRemoved = ValueNotifier(false);
   static int _navigationCount = 0;
   static InterstitialAd? _interstitial;
   static bool _interstitialLoading = false;
@@ -180,11 +183,22 @@ class _DataWatchBannerState extends State<DataWatchBanner> {
   @override
   void initState() {
     super.initState();
+    DataWatchMonetization.adsRemoved.addListener(_onAdsRemoved);
     _load();
   }
 
+  void _onAdsRemoved() {
+    if (!mounted || !DataWatchMonetization.adsRemoved.value) return;
+    _banner?.dispose();
+    setState(() {
+      _banner = null;
+      _loaded = false;
+    });
+  }
+
   Future<void> _load() async {
-    if (!DataWatchMonetization.adsConfigured) return;
+    if (!DataWatchMonetization.adsConfigured ||
+        DataWatchMonetization.adsRemoved.value) return;
     final prefs = await SharedPreferences.getInstance();
     if (prefs.getBool('datawatch_remove_ads') == true) return;
     final ad = BannerAd(
@@ -212,6 +226,7 @@ class _DataWatchBannerState extends State<DataWatchBanner> {
 
   @override
   void dispose() {
+    DataWatchMonetization.adsRemoved.removeListener(_onAdsRemoved);
     _banner?.dispose();
     super.dispose();
   }
@@ -248,6 +263,7 @@ class _RemoveAdsPanelState extends State<RemoveAdsPanel> {
   String _message = 'Remove Ads purchase is not configured yet.';
 
   bool get _purchaseConfigured =>
+      DataWatchMonetization.adsConfigured &&
       DataWatchMonetization.removeAdsProductId.isNotEmpty &&
       Uri.tryParse(DataWatchMonetization.purchaseVerifyUrl)?.scheme == 'https';
 
@@ -319,6 +335,7 @@ class _RemoveAdsPanelState extends State<RemoveAdsPanel> {
         if (valid) {
           final prefs = await SharedPreferences.getInstance();
           await prefs.setBool('datawatch_remove_ads', true);
+          DataWatchMonetization.adsRemoved.value = true;
           if (mounted) {
             setState(() {
               _removed = true;
