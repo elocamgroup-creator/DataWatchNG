@@ -1476,7 +1476,7 @@ class _HomeScreenState extends State<HomeScreen> {
       if (!mounted) return;
       setState(() {
         airtimeBalanceDisplay = display;
-        if (amount != null) { startingAirtimeBalance = amount; airtimeBalanceConfigured = true; airtimeBalanceSetAt = DateTime.now(); }
+        if (amount != null) { startingAirtimeBalance = amount; airtimeBalanceConfigured = true; airtimeBalanceSetAt = DateTime.now(); airtimeController.text = amount.toStringAsFixed(2); }
       });
     } on PlatformException catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message ?? 'Could not retrieve airtime balance.')));
