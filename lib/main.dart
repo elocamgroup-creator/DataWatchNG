@@ -1468,13 +1468,17 @@ class _HomeScreenState extends State<HomeScreen> {
       r'(?:PAYG\s+)?data\s*@?\s*(?:₦|NGN|N)\s*([\d,]+(?:\.\d+)?)',
       caseSensitive: false,
     ).firstMatch(raw);
-    final dailyMatch = RegExp(
+    final dailyAfterLabel = RegExp(
       r'daily\s+access\s+fee[^\d]{0,20}(?:₦|NGN|N)?\s*([\d,]+(?:\.\d+)?)',
+      caseSensitive: false,
+    ).firstMatch(raw);
+    final dailyBeforeLabel = RegExp(
+      r'(?:₦|NGN|N)\s*([\d,]+(?:\.\d+)?)\s*[^\n]{0,30}daily\s+access\s+fee',
       caseSensitive: false,
     ).firstMatch(raw);
     final callRate = callMatch == null ? null : double.tryParse(callMatch.group(1)!);
     final dataRate = dataMatch == null ? null : double.tryParse(dataMatch.group(1)!.replaceAll(',', ''));
-    final dailyFee = dailyMatch == null ? null : double.tryParse(dailyMatch.group(1)!.replaceAll(',', ''));
+    final dailyText = dailyAfterLabel?.group(1) ?? dailyBeforeLabel?.group(1);\n    final dailyFee = dailyText == null ? null : double.tryParse(dailyText.replaceAll(',', ''));
 
     if (callRate != null && callRate >= 1 && callRate <= 1000) {
       await prefs.setDouble('voice_per_second', callRate / 100);
@@ -2171,7 +2175,7 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             ],
             const SizedBox(height: 8),
-            const Text('Call tariffs (kobo/second) • select your network's rate'),
+            const Text('Call tariffs for $network (kobo/second)'),
             DropdownButton<double>(
               value: const [11, 12, 15, 18, 20, 22, 25, 30, 33, 35, 40, 45, 50, 60, 75, 100, 150, 200, 300]
                       .contains(double.tryParse(voiceController.text))
@@ -2198,7 +2202,7 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             ),
             const SizedBox(height: 12),
-            const Text('PAYG data tariffs (₦/MB) • select your network's rate'),
+            const Text('PAYG data tariffs for $network (₦/MB)'),
             DropdownButton<double>(
               value: const [1, 1.5, 2, 2.5, 3, 3.07, 3.5, 4, 4.5, 4.6, 5, 6, 7.5, 10, 12, 15, 20, 25, 30, 40, 50, 75, 100]
                       .contains(double.tryParse(paygDataRateController.text))
