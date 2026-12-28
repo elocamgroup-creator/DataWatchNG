@@ -2,6 +2,14 @@ workflows:
   android-workflow:
     name: DataWatch Android APK
     max_build_duration: 60
+    triggering:
+      events:
+        - push
+      branch_patterns:
+        - pattern: main
+          include: true
+          source: true
+      cancel_previous_builds: true
     environment:
       flutter: stable
       java: 17
@@ -12,6 +20,9 @@ workflows:
       - name: Get Flutter packages
         script: |
           flutter pub get
+      - name: Analyze Flutter project
+        script: |
+          flutter analyze
       - name: Build APK Release
         script: |
           flutter build apk --release
