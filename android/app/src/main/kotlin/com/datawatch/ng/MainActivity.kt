@@ -79,6 +79,13 @@ class MainActivity : FlutterActivity() {
 
                 "getPerAppUsage" -> result.success(getPerAppUsage())
 
+                "resetAppUsageBaseline" -> {
+                    val baseline = System.currentTimeMillis()
+                    getSharedPreferences("datawatch_app_usage", Context.MODE_PRIVATE)
+                        .edit().putLong("baseline_ms", baseline).apply()
+                    result.success(baseline)
+                }
+
                 "getBackgroundUsage" -> {
                     val prefs = getSharedPreferences("datawatch_monitoring", Context.MODE_PRIVATE)
                     result.success(
@@ -332,7 +339,13 @@ class MainActivity : FlutterActivity() {
                 getSystemService(Context.NETWORK_STATS_SERVICE) as NetworkStatsManager
 
             val end = System.currentTimeMillis()
-            val start = end - (30L * 24 * 60 * 60 * 1000)
+            val prefs = getSharedPreferences("datawatch_app_usage", Context.MODE_PRIVATE)
+            val savedBaseline = prefs.getLong("baseline_ms", 0L)
+            val defaultBaseline = end - (30L * 24 * 60 * 60 * 1000)
+            val baseline = if (savedBaseline > 0L) savedBaseline else defaultBaseline.also {
+                prefs.edit().putLong("baseline_ms", it).apply()
+            }
+            val start = baseline.coerceIn(end - (30L * 24 * 60 * 60 * 1000), end)
 
             val stats = statsManager.querySummary(
                 ConnectivityManager.TYPE_MOBILE,
@@ -395,7 +408,7 @@ class MainActivity : FlutterActivity() {
 
             mapOf(
                 "available" to true,
-                "periodDays" to 30,
+                "periodDays" to (((end - start + 86_399_999L) / 86_400_000L).toInt().coerceAtLeast(1)),
                 "apps" to apps
             )
         } catch (_: SecurityException) {
