@@ -54,6 +54,7 @@ class _HomeScreenState extends State<HomeScreen> {
   bool monitoring = true;
   bool guardianActive = false;
   bool guardianBusy = false;
+  Set<String> blockedPackages = {};
   bool bundleConfigured = false;
   double alertThreshold = 80;
 
@@ -92,6 +93,7 @@ class _HomeScreenState extends State<HomeScreen> {
     _refreshNetwork();
     _loadPerAppUsage();
     _loadBackgroundUsage();
+    _loadBlockedApps();
   }
 
   Future<void> _loadSettings() async {
@@ -146,40 +148,66 @@ class _HomeScreenState extends State<HomeScreen> {
     } catch (_) {}
   }
 
-  Future<void> _toggleGuardian() async {
+  Future<void> _loadBlockedApps() async {
+    try {
+      final result = await platform.invokeMethod<List<dynamic>>('getBlockedApps');
+      if (mounted && result != null) {
+        setState(() => blockedPackages = result.map((e) => e.toString()).toSet());
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _applyBlockedApps(Set<String> packages) async {
     if (guardianBusy) return;
     setState(() => guardianBusy = true);
     try {
-      if (guardianActive) {
-        await platform.invokeMethod('stopGuardian');
-        if (mounted) setState(() => guardianActive = false);
-      } else {
-        final response = await platform.invokeMethod<String>('startGuardian');
-        await _refreshGuardianStatus();
-        if (mounted && response == 'permission_required') {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Approve the Android VPN permission to enable Network Guardian.'),
-              duration: Duration(seconds: 5),
-            ),
-          );
-        }
-      }
-    } on PlatformException catch (e) {
-      if (mounted) {
+      final response = await platform.invokeMethod<String>(
+        'setBlockedApps',
+        {'packages': packages.toList()},
+      );
+      await _refreshGuardianStatus();
+      if (mounted && response == 'permission_required') {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Network Guardian could not start: ${e.message ?? "Unavailable"}')),
+          const SnackBar(
+            content: Text('Approve Android VPN permission to block the selected app.'),
+            duration: Duration(seconds: 5),
+          ),
         );
       }
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Network Guardian is unavailable on this device.')),
+          const SnackBar(content: Text('Unable to update app blocking.')),
         );
       }
     } finally {
       if (mounted) setState(() => guardianBusy = false);
     }
+  }
+
+  Future<void> _toggleAppBlock(String packageName) async {
+    if (packageName.isEmpty || guardianBusy) return;
+    final updated = Set<String>.from(blockedPackages);
+    if (updated.contains(packageName)) {
+      updated.remove(packageName);
+    } else {
+      updated.add(packageName);
+    }
+    setState(() => blockedPackages = updated);
+    await _applyBlockedApps(updated);
+  }
+
+  Future<void> _toggleGuardian() async {
+    if (guardianActive || blockedPackages.isNotEmpty) {
+      setState(() => blockedPackages = {});
+      await platform.invokeMethod('stopGuardian');
+      await _refreshGuardianStatus();
+      return;
+    }
+    setState(() => _tab = 2);
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Choose an app in App Usage and tap Block this app.')),
+    );
   }
 
   Future<void> _saveAlertThreshold(double value) async {
@@ -881,6 +909,26 @@ class _HomeScreenState extends State<HomeScreen> {
                         _row("Download", _formatBytes(app["rxBytes"])),
                         _row("Upload", _formatBytes(app["txBytes"])),
                         _row("Total", _formatBytes(app["totalBytes"])),
+                        const SizedBox(height: 8),
+                        if (app["sharedUid"] == true)
+                          const Text(
+                            "Blocking unavailable for apps sharing this Android UID.",
+                            style: TextStyle(color: Colors.grey, fontSize: 11),
+                          )
+                        else
+                          Align(
+                            alignment: Alignment.centerRight,
+                            child: OutlinedButton(
+                              onPressed: guardianBusy
+                                  ? null
+                                  : () => _toggleAppBlock(app["packageName"]?.toString() ?? ""),
+                              child: Text(
+                                blockedPackages.contains(app["packageName"]?.toString())
+                                    ? "Unblock this app"
+                                    : "Block this app",
+                              ),
+                            ),
+                          ),
                       ])),
           ],
         ),
@@ -1056,15 +1104,22 @@ class _HomeScreenState extends State<HomeScreen> {
                     : 'Start Network Guardian'),
           ),
           const SizedBox(height: 12),
+          Text('Selected apps: ${blockedPackages.length}'),
+          if (blockedPackages.isNotEmpty)
+            ...blockedPackages.map((packageName) => Padding(
+              padding: const EdgeInsets.symmetric(vertical: 3),
+              child: Text(packageName, style: const TextStyle(color: Colors.grey, fontSize: 12)),
+            )),
+          const SizedBox(height: 10),
           const Text(
-            'When enabled, Android routes device internet traffic through a local VPN that discards packets. This blocks network access for the whole device, not just selected apps. Android will ask you to approve the VPN connection. Only one VPN can be active at a time.',
+            'Choose apps in App Usage and tap Block this app. Android routes only those selected apps through a local VPN that discards their packets. Other apps keep their normal network access. Android will ask you to approve the VPN connection. Only one VPN can be active at a time.',
             style: TextStyle(color: Colors.grey, fontSize: 12),
           ),
           const SizedBox(height: 8),
           Text(
             guardianActive
-                ? 'Stop Guardian here to restore normal network access.'
-                : 'Start Guardian only when you intend to block all device internet access.',
+                ? 'Selected app blocking is active. Remove individual apps in App Usage or stop all here.'
+                : 'Blocking is not active yet. Select an app and approve the Android VPN prompt.',
             style: const TextStyle(color: Colors.orange, fontWeight: FontWeight.w600),
           ),
         ],
