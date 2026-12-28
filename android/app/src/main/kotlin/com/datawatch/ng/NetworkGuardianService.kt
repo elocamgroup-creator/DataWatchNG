@@ -36,7 +36,7 @@ class NetworkGuardianService : VpnService() {
 
         try {
             val blockedApps = getSharedPreferences("guardian_settings", MODE_PRIVATE)
-                .getStringSet("blocked_packages", emptySet()) ?: emptySet()
+                .getStringSet("blocked_packages", mutableSetOf<String>()) ?: mutableSetOf<String>()
             if (blockedApps.isEmpty()) {
                 stopSelf()
                 return START_NOT_STICKY
