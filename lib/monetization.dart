@@ -52,13 +52,19 @@ class DataWatchMonetization {
 
     final completed = Completer<void>();
     Future<void> finishConsentFlow() async {
-      _consentAllowsAds =
-          await ConsentInformation.instance.canRequestAds();
-      _privacyOptionsRequired =
-          await ConsentInformation.instance.getPrivacyOptionsRequirementStatus() ==
-              PrivacyOptionsRequirementStatus.required;
-      if (_consentAllowsAds) await MobileAds.instance.initialize();
-      if (!completed.isCompleted) completed.complete();
+      try {
+        _consentAllowsAds =
+            await ConsentInformation.instance.canRequestAds();
+        _privacyOptionsRequired =
+            await ConsentInformation.instance.getPrivacyOptionsRequirementStatus() ==
+                PrivacyOptionsRequirementStatus.required;
+        if (_consentAllowsAds) await MobileAds.instance.initialize();
+      } catch (_) {
+        _consentAllowsAds = false;
+        _privacyOptionsRequired = false;
+      } finally {
+        if (!completed.isCompleted) completed.complete();
+      }
     }
 
     ConsentInformation.instance.requestConsentInfoUpdate(
@@ -73,7 +79,7 @@ class DataWatchMonetization {
         await finishConsentFlow();
       },
     );
-    await completed.future.timeout(const Duration(seconds: 25),
+    await completed.future.timeout(const Duration(seconds: 15),
         onTimeout: () {});
   }
 
