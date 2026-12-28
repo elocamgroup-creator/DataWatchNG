@@ -1461,15 +1461,15 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _applyCarrierTariffs(String raw, SharedPreferences prefs) async {
     final callMatch = RegExp(
-      r'(?:calls?|voice(?:\\s+call)?(?:\\s+rate)?)[^\\d]{0,35}(\\d+(?:\\.\\d+)?)\\s*k(?:obo)?\\s*/?\\s*(?:sec|second)',
+      r'(?:calls?|voice(?:\s+call)?(?:\s+rate)?)[^\d]{0,35}(\d+(?:\.\d+)?)\s*k(?:obo)?\s*/?\s*(?:sec|second)',
       caseSensitive: false,
     ).firstMatch(raw);
     final dataMatch = RegExp(
-      r'(?:PAYG\\s+)?data\\s*@?\\s*(?:₦|NGN|N)\\s*([\\d,]+(?:\\.\\d+)?)',
+      r'(?:PAYG\s+)?data\s*@?\s*(?:₦|NGN|N)\s*([\d,]+(?:\.\d+)?)',
       caseSensitive: false,
     ).firstMatch(raw);
     final dailyMatch = RegExp(
-      r'daily\\s+access\\s+fee[^\\d]{0,20}(?:₦|NGN|N)?\\s*([\\d,]+(?:\\.\\d+)?)',
+      r'daily\s+access\s+fee[^\d]{0,20}(?:₦|NGN|N)?\s*([\d,]+(?:\.\d+)?)',
       caseSensitive: false,
     ).firstMatch(raw);
     final callRate = callMatch == null ? null : double.tryParse(callMatch.group(1)!);
