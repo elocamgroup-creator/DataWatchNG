@@ -520,7 +520,7 @@ class _SponsoredBusinessFeedState extends State<SponsoredBusinessFeed> {
                       : const Icon(Icons.business),
                   title: Text(headline),
                   subtitle: Text(
-                    '$name • $description\\nSponsored',
+                    '$name • $description\nSponsored',
                     maxLines: 3,
                     overflow: TextOverflow.ellipsis,
                   ),
