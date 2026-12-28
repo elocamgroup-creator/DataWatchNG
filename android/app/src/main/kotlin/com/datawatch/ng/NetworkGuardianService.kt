@@ -35,15 +35,36 @@ class NetworkGuardianService : VpnService() {
         startForeground(NOTIFICATION_ID, notification())
 
         try {
-            vpnInterface = Builder()
-                .setSession("DataWatch Network Guardian")
+            val blockedApps = getSharedPreferences("guardian_settings", MODE_PRIVATE)
+                .getStringSet("blocked_packages", emptySet()) ?: emptySet()
+            if (blockedApps.isEmpty()) {
+                stopSelf()
+                return START_NOT_STICKY
+            }
+
+            val builder = Builder()
+                .setSession("DataWatch App Guardian")
                 .addAddress("10.77.0.1", 32)
                 .addRoute("0.0.0.0", 0)
                 .addAddress("fd77:77::1", 128)
                 .addRoute("::", 0)
                 .setMtu(1500)
-                .establish()
 
+            var allowedCount = 0
+            for (packageName in blockedApps) {
+                try {
+                    builder.addAllowedApplication(packageName)
+                    allowedCount++
+                } catch (_: Exception) {
+                    // Ignore apps that were uninstalled after being selected.
+                }
+            }
+            if (allowedCount == 0) {
+                stopSelf()
+                return START_NOT_STICKY
+            }
+
+            vpnInterface = builder.establish()
             if (vpnInterface == null) {
                 stopSelf()
                 return START_NOT_STICKY
@@ -94,7 +115,7 @@ class NetworkGuardianService : VpnService() {
         }
         return builder
             .setContentTitle("DataWatch Network Guardian")
-            .setContentText("Network traffic is being blocked on this device")
+            .setContentText("Selected app network traffic is being blocked")
             .setSmallIcon(android.R.drawable.ic_lock_lock)
             .setOngoing(true)
             .build()
