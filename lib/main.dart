@@ -64,6 +64,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   String network = 'Unknown';
   String dataSim = 'Unknown';
+  String signalStatus = 'Unavailable';
   int simCount = 0;
   String callStatus = 'Waiting for phone permission';
   int callSecs = 0;
@@ -233,6 +234,7 @@ class _HomeScreenState extends State<HomeScreen> {
       setState(() {
         network = detected.trim().isEmpty ? 'Unknown' : detected;
         dataSim = result['dataSim']?.toString() ?? 'Unknown';
+        signalStatus = result['signal']?.toString() ?? 'Unavailable';
         simCount = (result['simCount'] as num?)?.toInt() ?? 0;
       });
 
@@ -593,6 +595,8 @@ class _HomeScreenState extends State<HomeScreen> {
                 Text("Data SIM • $dataSim",
                     style: const TextStyle(color: Colors.grey, fontSize: 12)),
                 Text("Active SIMs • $simCount",
+                    style: const TextStyle(color: Colors.grey, fontSize: 12)),
+                Text("Signal • $signalStatus",
                     style: const TextStyle(color: Colors.grey, fontSize: 12)),
                 const SizedBox(height: 12),
                 Row(
@@ -1272,6 +1276,9 @@ class _HomeScreenState extends State<HomeScreen> {
                 style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
             const SizedBox(height: 12),
             _row('Detected network', network),
+            _row('Signal strength', signalStatus),
+            _row('Active SIMs', simCount.toString()),
+            _row('Data SIM', dataSim),
             ElevatedButton(
               onPressed: _refreshNetwork,
               style: ElevatedButton.styleFrom(
