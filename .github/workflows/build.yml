@@ -18,7 +18,27 @@ jobs:
           channel: 'stable'
       - run: flutter pub get
       - run: flutter analyze
-      - run: flutter build apk --release
+      - name: Build configured APK
+        env:
+          DATAWATCH_ENABLE_ADS: ${{ vars.DATAWATCH_ENABLE_ADS }}
+          ADMOB_APP_ID: ${{ secrets.ADMOB_APP_ID }}
+          ADMOB_BANNER_ID: ${{ secrets.ADMOB_BANNER_ID }}
+          ADMOB_INTERSTITIAL_ID: ${{ secrets.ADMOB_INTERSTITIAL_ID }}
+          ADMOB_REWARDED_ID: ${{ secrets.ADMOB_REWARDED_ID }}
+          SPONSOR_FEED_URL: ${{ secrets.SPONSOR_FEED_URL }}
+          REMOVE_ADS_PRODUCT_ID: ${{ secrets.REMOVE_ADS_PRODUCT_ID }}
+          PURCHASE_VERIFY_URL: ${{ secrets.PURCHASE_VERIFY_URL }}
+          ORG_GRADLE_PROJECT_ADMOB_APP_ID: ${{ secrets.ADMOB_APP_ID || 'ca-app-pub-3940256099942544~3347511713' }}
+        run: |
+          flutter build apk --release \
+            --dart-define=ENABLE_ADS="${DATAWATCH_ENABLE_ADS:-false}" \
+            --dart-define=ADMOB_APP_ID="${ADMOB_APP_ID:-}" \
+            --dart-define=ADMOB_BANNER_ID="${ADMOB_BANNER_ID:-}" \
+            --dart-define=ADMOB_INTERSTITIAL_ID="${ADMOB_INTERSTITIAL_ID:-}" \
+            --dart-define=ADMOB_REWARDED_ID="${ADMOB_REWARDED_ID:-}" \
+            --dart-define=SPONSOR_FEED_URL="${SPONSOR_FEED_URL:-}" \
+            --dart-define=REMOVE_ADS_PRODUCT_ID="${REMOVE_ADS_PRODUCT_ID:-}" \
+            --dart-define=PURCHASE_VERIFY_URL="${PURCHASE_VERIFY_URL:-}"
       - uses: actions/upload-artifact@v4
         with:
           name: datawatch-apk
