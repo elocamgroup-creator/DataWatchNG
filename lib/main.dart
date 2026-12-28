@@ -634,13 +634,17 @@ class _HomeScreenState extends State<HomeScreen> {
                   ],
                 ),
                 const SizedBox(height: 12),
-                LinearProgressIndicator(
-                  value: bundleSizeMB > 0
-                      ? (totalMB / bundleSizeMB).clamp(0.0, 1.0).toDouble()
-                      : 0,
-                  backgroundColor: const Color(0xFF22302A),
-                  color: const Color(0xFF16C7B5),
-                ),
+                if (bundleConfigured)
+                  LinearProgressIndicator(
+                    value: (totalMB / bundleSizeMB).clamp(0.0, 1.0).toDouble(),
+                    backgroundColor: const Color(0xFF22302A),
+                    color: const Color(0xFF16C7B5),
+                  )
+                else
+                  const Text(
+                    'Bundle progress unavailable — enter your actual bundle size in Settings.',
+                    style: TextStyle(color: Colors.grey, fontSize: 12),
+                  ),
                 const SizedBox(height: 10),
                 Text(
                   'Session traffic: ${totalMB.toStringAsFixed(2)} MB in ${elapsedSec}s',
