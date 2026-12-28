@@ -33,7 +33,7 @@ class DataWatchService : Service() {
         super.onCreate()
         createNotificationChannel()
         startForeground(NOTIFICATION_ID, buildNotification())
-        resetTrafficBaseline()
+        startMonitoringSession()
         sampleTraffic()
         handler.postDelayed(sampler, INTERVAL_MS)
     }
@@ -44,14 +44,16 @@ class DataWatchService : Service() {
         startId: Int
     ): Int = START_STICKY
 
-    private fun resetTrafficBaseline() {
+    private fun startMonitoringSession() {
         val rx = TrafficStats.getMobileRxBytes()
         val tx = TrafficStats.getMobileTxBytes()
-        if (rx < 0 || tx < 0) return
-
-        getSharedPreferences(PREFS, MODE_PRIVATE).edit()
-            .putLong("last_rx", rx)
-            .putLong("last_tx", tx)
+        val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
+        prefs.edit()
+            .putLong("session_base_rx", if (rx >= 0) rx else 0L)
+            .putLong("session_base_tx", if (tx >= 0) tx else 0L)
+            .putLong("session_start_time", android.os.SystemClock.elapsedRealtime())
+            .putLong("background_rx_total", 0L)
+            .putLong("background_tx_total", 0L)
             .putLong("last_sample_time", System.currentTimeMillis())
             .apply()
     }
@@ -59,35 +61,19 @@ class DataWatchService : Service() {
     private fun sampleTraffic() {
         val rx = TrafficStats.getMobileRxBytes()
         val tx = TrafficStats.getMobileTxBytes()
-
-        // Negative values mean this device does not expose these counters.
         if (rx < 0 || tx < 0) return
-
         val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
-
-        val previousRx = prefs.getLong("last_rx", -1L)
-        val previousTx = prefs.getLong("last_tx", -1L)
-
-        var addedRx = 0L
-        var addedTx = 0L
-
-        if (previousRx >= 0 && previousTx >= 0) {
-            // Ignore negative deltas if Android resets its counters.
-            if (rx >= previousRx) addedRx = rx - previousRx
-            if (tx >= previousTx) addedTx = tx - previousTx
+        var baseRx = prefs.getLong("session_base_rx", rx)
+        var baseTx = prefs.getLong("session_base_tx", tx)
+        // If Android resets a counter, rebase both directions to avoid stale totals.
+        if (rx < baseRx || tx < baseTx) {
+            baseRx = rx
+            baseTx = tx
+            prefs.edit().putLong("session_base_rx", baseRx).putLong("session_base_tx", baseTx).apply()
         }
-
         prefs.edit()
-            .putLong("last_rx", rx)
-            .putLong("last_tx", tx)
-            .putLong(
-                "background_rx_total",
-                prefs.getLong("background_rx_total", 0L) + addedRx
-            )
-            .putLong(
-                "background_tx_total",
-                prefs.getLong("background_tx_total", 0L) + addedTx
-            )
+            .putLong("background_rx_total", (rx - baseRx).coerceAtLeast(0L))
+            .putLong("background_tx_total", (tx - baseTx).coerceAtLeast(0L))
             .putLong("last_sample_time", System.currentTimeMillis())
             .apply()
     }
