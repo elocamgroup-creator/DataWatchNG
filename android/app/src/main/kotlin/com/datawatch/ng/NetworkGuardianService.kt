@@ -132,7 +132,7 @@ class NetworkGuardianService : VpnService() {
         try { vpnInterface?.close() } catch (_: Exception) {}
         vpnInterface = null
         worker = null
-        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopForeground(true)
         super.onDestroy()
     }
 
