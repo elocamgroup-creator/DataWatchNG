@@ -531,7 +531,12 @@ class _HomeScreenState extends State<HomeScreen> {
       await platform.invokeMethod(
         enabled ? "startForegroundService" : "stopForegroundService",
       );
-      if (enabled) await _loadBackgroundUsage();
+      if (enabled) {
+        // Reset mobile-byte counters to this app/monitoring start.
+        await Future.delayed(const Duration(milliseconds: 400));
+        await platform.invokeMethod<bool>("resetBackgroundMonitoringSession");
+        await _loadBackgroundUsage();
+      }
     } catch (_) {}
   }
 
