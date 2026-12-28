@@ -415,14 +415,12 @@ class _HomeScreenState extends State<HomeScreen> {
         setState(() {
           _callWasRinging = true;
           _ringingAt = DateTime.now();
-          _callDirection = 'incoming';
           _outgoingAttemptAt = null;
           callStatus = 'Incoming call ringing';
         });
       } else if (state == 'OFFHOOK') {
         if (_callWasRinging && !callActive) {
           setState(() {
-            _callDirection = 'incoming';
             callSecs = 0;
             _callStartTime = DateTime.now();
             _callRateAtStart = voicePerSecond > 0 ? voicePerSecond : null;
@@ -432,7 +430,6 @@ class _HomeScreenState extends State<HomeScreen> {
           });
         } else if (!callActive && _outgoingAttemptAt == null) {
           setState(() {
-            _callDirection = 'outgoing';
             _outgoingAttemptAt = DateTime.now();
             callSecs = 0;
             callStatus = 'Outgoing call connecting — waiting for answer confirmation';
@@ -454,7 +451,6 @@ class _HomeScreenState extends State<HomeScreen> {
           _ringingAt = null;
           _outgoingAttemptAt = null;
           _callWasRinging = false;
-          _callDirection = 'unknown';
           callStatus = 'No active call';
         });
       }
