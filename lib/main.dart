@@ -342,11 +342,11 @@ class _HomeScreenState extends State<HomeScreen> {
       dataBalanceDisplay = p.getString('automatic_data_display') ?? 'Not checked';
       final automaticAirtime = p.getDouble('automatic_airtime_naira');
       if (automaticAirtime != null) { startingAirtimeBalance = automaticAirtime; airtimeBalanceConfigured = true; }
-      final automaticDataMb = p.getDouble('automatic_data_balance_mb');
-      if (automaticDataMb != null) dataBalanceController.text = automaticDataMb.toStringAsFixed(2);
       airtimeController.text = airtimeBalanceConfigured ? startingAirtimeBalance.toStringAsFixed(2) : '';
       balanceMode = p.getString('balance_mode') ?? 'Manual';
-      dataBalanceController.text = (p.getDouble('manual_data_balance_mb') ?? 0).toStringAsFixed(2);
+      final savedDataMb = p.getDouble('manual_data_balance_mb') ?? 0;
+      final automaticDataMb = p.getDouble('automatic_data_balance_mb');
+      dataBalanceController.text = (balanceMode == 'Automatic' && automaticDataMb != null ? automaticDataMb : savedDataMb).toStringAsFixed(2);
     });
     await _setBackgroundService(monitoring);
   }
