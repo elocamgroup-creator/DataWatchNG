@@ -1215,7 +1215,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   String _balanceAmount(String raw) {
-    final match = RegExp(r'(?:₦|NGN|N)\s*([\d,]+(?:\\.\d{1,2})?)', caseSensitive: false).firstMatch(raw);
+    final match = RegExp(r'(?:₦|NGN|N)\s*([\d,]+(?:\.\d{1,2})?)', caseSensitive: false).firstMatch(raw);
     if (match == null) return raw.trim().isEmpty ? 'Unavailable' : raw.trim();
     return '₦${match.group(1)}';
   }
