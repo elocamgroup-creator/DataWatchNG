@@ -212,6 +212,12 @@ class _HomeScreenState extends State<HomeScreen> {
             const SnackBar(content: Text('Network Guardian could not establish the VPN. Check that no other VPN is active.')),
           );
         }
+      } else if (response == 'stopped') {
+        for (var attempt = 0; attempt < 8; attempt++) {
+          await Future.delayed(const Duration(milliseconds: 200));
+          await _refreshGuardianStatus();
+          if (!guardianActive) break;
+        }
       } else {
         await _refreshGuardianStatus();
       }
@@ -1082,7 +1088,8 @@ class _HomeScreenState extends State<HomeScreen> {
       );
 
   Widget _call() {
-    final cost = voicePerSecond > 0 ? callSecs * voicePerSecond : null;
+    final activeRate = _callRateAtStart ?? voicePerSecond;
+    final cost = activeRate > 0 ? callSecs * activeRate : null;
 
     return _card(
       Column(
