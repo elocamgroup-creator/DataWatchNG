@@ -2098,7 +2098,7 @@ class _HomeScreenState extends State<HomeScreen> {
               ElevatedButton.icon(
                 onPressed: balanceLoading ? null : _checkDataBalance,
                 icon: const Icon(Icons.data_usage),
-                label: const Text('Check data balance • *323#'),
+                label: const Text('Check data balance'),
               ),
               _row('Detected data balance', dataBalanceDisplay),
             ] else ...[
@@ -2136,7 +2136,7 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
             const SizedBox(height: 8),
             const Text(
-              'Network and active SIM detection are automatic. Automatic balances use the network balance shortcodes; the result depends on carrier response and selected SIMs. Manual mode uses the values you enter.',
+              'Network and active SIM detection are automatic. Data balance is requested using the detected network and active data SIM. Manual mode uses the values you enter.',
               style: TextStyle(color: Colors.grey, fontSize: 12),
             ),
           ],
