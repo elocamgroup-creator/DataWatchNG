@@ -1478,7 +1478,8 @@ class _HomeScreenState extends State<HomeScreen> {
     ).firstMatch(raw);
     final callRate = callMatch == null ? null : double.tryParse(callMatch.group(1)!);
     final dataRate = dataMatch == null ? null : double.tryParse(dataMatch.group(1)!.replaceAll(',', ''));
-    final dailyText = dailyAfterLabel?.group(1) ?? dailyBeforeLabel?.group(1);\n    final dailyFee = dailyText == null ? null : double.tryParse(dailyText.replaceAll(',', ''));
+    final dailyText = dailyAfterLabel?.group(1) ?? dailyBeforeLabel?.group(1);
+    final dailyFee = dailyText == null ? null : double.tryParse(dailyText.replaceAll(',', ''));
 
     if (callRate != null && callRate >= 1 && callRate <= 1000) {
       await prefs.setDouble('voice_per_second', callRate / 100);
