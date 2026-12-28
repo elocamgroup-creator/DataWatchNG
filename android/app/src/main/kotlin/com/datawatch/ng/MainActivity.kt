@@ -101,18 +101,35 @@ class MainActivity : FlutterActivity() {
                     result.success(true)
                 }
 
-                "startGuardian" -> {
-                    val permissionIntent = VpnService.prepare(this)
-                    if (permissionIntent != null) {
-                        startActivityForResult(permissionIntent, 2002)
-                        result.success("permission_required")
+                "setBlockedApps" -> {
+                    val packages = (call.argument<List<String>>("packages") ?: emptyList()).toSet()
+                    getSharedPreferences("guardian_settings", Context.MODE_PRIVATE)
+                        .edit().putStringSet("blocked_packages", packages).apply()
+
+                    stopService(Intent(this, NetworkGuardianService::class.java))
+                    if (packages.isEmpty()) {
+                        result.success("stopped")
                     } else {
-                        startGuardianService()
-                        result.success("started")
+                        val permissionIntent = VpnService.prepare(this)
+                        if (permissionIntent != null) {
+                            startActivityForResult(permissionIntent, 2002)
+                            result.success("permission_required")
+                        } else {
+                            startGuardianService()
+                            result.success("started")
+                        }
                     }
                 }
 
+                "getBlockedApps" -> {
+                    val packages = getSharedPreferences("guardian_settings", Context.MODE_PRIVATE)
+                        .getStringSet("blocked_packages", emptySet()) ?: emptySet()
+                    result.success(packages.toList())
+                }
+
                 "stopGuardian" -> {
+                    getSharedPreferences("guardian_settings", Context.MODE_PRIVATE)
+                        .edit().putStringSet("blocked_packages", emptySet()).apply()
                     stopService(Intent(this, NetworkGuardianService::class.java))
                     result.success(true)
                 }
