@@ -1459,6 +1459,50 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  Future<void> _applyCarrierTariffs(String raw, SharedPreferences prefs) async {
+    final callMatch = RegExp(
+      r'(?:calls?|voice(?:\\s+call)?(?:\\s+rate)?)[^\\d]{0,35}(\\d+(?:\\.\\d+)?)\\s*k(?:obo)?\\s*/?\\s*(?:sec|second)',
+      caseSensitive: false,
+    ).firstMatch(raw);
+    final dataMatch = RegExp(
+      r'(?:PAYG\\s+)?data\\s*@?\\s*(?:₦|NGN|N)\\s*([\\d,]+(?:\\.\\d+)?)',
+      caseSensitive: false,
+    ).firstMatch(raw);
+    final dailyMatch = RegExp(
+      r'daily\\s+access\\s+fee[^\\d]{0,20}(?:₦|NGN|N)?\\s*([\\d,]+(?:\\.\\d+)?)',
+      caseSensitive: false,
+    ).firstMatch(raw);
+    final callRate = callMatch == null ? null : double.tryParse(callMatch.group(1)!);
+    final dataRate = dataMatch == null ? null : double.tryParse(dataMatch.group(1)!.replaceAll(',', ''));
+    final dailyFee = dailyMatch == null ? null : double.tryParse(dailyMatch.group(1)!.replaceAll(',', ''));
+
+    if (callRate != null && callRate >= 1 && callRate <= 1000) {
+      await prefs.setDouble('voice_per_second', callRate / 100);
+      await prefs.setDouble('carrier_voice_rate_kobo_sec', callRate);
+    }
+    if (dataRate != null && dataRate > 0 && dataRate <= 10000) {
+      await prefs.setDouble('payg_data_rate_per_mb', dataRate);
+      await prefs.setDouble('carrier_payg_data_rate_per_mb', dataRate);
+    }
+    if (dailyFee != null && dailyFee >= 0 && dailyFee <= 100000) {
+      await prefs.setDouble('carrier_daily_access_fee_naira', dailyFee);
+    }
+    if (!mounted) return;
+    if ((callRate != null && callRate >= 1 && callRate <= 1000) ||
+        (dataRate != null && dataRate > 0 && dataRate <= 10000)) {
+      setState(() {
+        if (callRate != null && callRate >= 1 && callRate <= 1000) {
+          voicePerSecond = callRate / 100;
+          voiceController.text = callRate.toStringAsFixed(2);
+        }
+        if (dataRate != null && dataRate > 0 && dataRate <= 10000) {
+          paygDataRatePerMB = dataRate;
+          paygDataRateController.text = dataRate.toStringAsFixed(2);
+        }
+      });
+    }
+  }
+
   Future<bool> _ensureBalancePermission() async {
     final granted = await platform.invokeMethod<bool>('requestBalancePermission');
     if (granted == true) return true;
@@ -1475,6 +1519,7 @@ class _HomeScreenState extends State<HomeScreen> {
       final display = _balanceAmount(raw);
       final amount = _parseAirtimeNaira(raw);
       final prefs = await SharedPreferences.getInstance();
+      await _applyCarrierTariffs(raw, prefs);
       await prefs.setString('automatic_airtime_display', display);
       if (amount != null) {
         await prefs.setDouble('automatic_airtime_naira', amount);
@@ -1500,6 +1545,7 @@ class _HomeScreenState extends State<HomeScreen> {
       final display = _balanceData(raw);
       final amountMb = _parseDataMB(raw);
       final prefs = await SharedPreferences.getInstance();
+      await _applyCarrierTariffs(raw, prefs);
       await prefs.setString('automatic_data_display', display);
       if (amountMb != null) {
         await prefs.setDouble('automatic_data_balance_mb', amountMb);
@@ -2125,15 +2171,15 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             ],
             const SizedBox(height: 8),
-            const Text('Recommended voice tariffs (kobo/second)'),
+            const Text('Call tariffs (kobo/second) • select your network's rate'),
             DropdownButton<double>(
-              value: const [11, 15, 20, 25, 30, 33, 40, 50, 60, 100]
+              value: const [11, 12, 15, 18, 20, 22, 25, 30, 33, 35, 40, 45, 50, 60, 75, 100, 150, 200, 300]
                       .contains(double.tryParse(voiceController.text))
                   ? double.tryParse(voiceController.text)
                   : null,
               isExpanded: true,
               hint: const Text('Choose a call tariff'),
-              items: const [11, 15, 20, 25, 30, 33, 40, 50, 60, 100]
+              items: const [11, 12, 15, 18, 20, 22, 25, 30, 33, 35, 40, 45, 50, 60, 75, 100, 150, 200, 300]
                   .map((rate) => DropdownMenuItem<double>(
                         value: rate.toDouble(),
                         child: Text('$rate kobo/sec'),
@@ -2152,15 +2198,15 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             ),
             const SizedBox(height: 12),
-            const Text('Recommended PAYG data tariffs (₦/MB)'),
+            const Text('PAYG data tariffs (₦/MB) • select your network's rate'),
             DropdownButton<double>(
-              value: const [0.5, 1, 1.5, 2, 3.07, 4.6, 5, 7.5, 10, 15, 20]
+              value: const [1, 1.5, 2, 2.5, 3, 3.07, 3.5, 4, 4.5, 4.6, 5, 6, 7.5, 10, 12, 15, 20, 25, 30, 40, 50, 75, 100]
                       .contains(double.tryParse(paygDataRateController.text))
                   ? double.tryParse(paygDataRateController.text)
                   : null,
               isExpanded: true,
               hint: const Text('Choose a PAYG data rate'),
-              items: const [0.5, 1, 1.5, 2, 3.07, 4.6, 5, 7.5, 10, 15, 20]
+              items: const [1, 1.5, 2, 2.5, 3, 3.07, 3.5, 4, 4.5, 4.6, 5, 6, 7.5, 10, 12, 15, 20, 25, 30, 40, 50, 75, 100]
                   .map((rate) => DropdownMenuItem<double>(
                         value: rate,
                         child: Text('₦${rate.toStringAsFixed(rate == rate.roundToDouble() ? 0 : 2)} / MB'),
