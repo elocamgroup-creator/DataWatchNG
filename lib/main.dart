@@ -214,9 +214,19 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _toggleGuardian() async {
     if (guardianBusy) return;
     if (guardianActive) {
-      setState(() => blockedPackages = {});
-      await platform.invokeMethod('stopGuardian');
-      await _refreshGuardianStatus();
+      setState(() => guardianBusy = true);
+      try {
+        await platform.invokeMethod('stopGuardian');
+        await Future.delayed(const Duration(milliseconds: 500));
+        if (mounted) setState(() => guardianActive = false);
+        await _refreshGuardianStatus();
+      } catch (_) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not stop Network Guardian. Try again.')),
+        );
+      } finally {
+        if (mounted) setState(() => guardianBusy = false);
+      }
       return;
     }
     if (blockedPackages.isNotEmpty) {
@@ -225,7 +235,7 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     setState(() => _tab = 2);
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Choose an app in App Usage and tap Block this app.')),
+      const SnackBar(content: Text('Select an app in Apps, then tap Block this app.')),
     );
   }
 
@@ -726,8 +736,8 @@ class _HomeScreenState extends State<HomeScreen> {
               mainAxisSpacing: 10,
               childAspectRatio: 1.8,
               children: [
-                _mini('Download', '${downloadMBs.toStringAsFixed(3)} MB/s'),
-                _mini('Upload', '${uploadMBs.toStringAsFixed(3)} MB/s'),
+                _mini('Download', _formatRate(downloadMBs)),
+                _mini('Upload', _formatRate(uploadMBs)),
                 _mini(
                     'Cost / sec',
                     bundlePrice > 0
@@ -1033,6 +1043,12 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
           const SizedBox(height: 10),
+          const Text(
+            'Recommendation: enter your current network voice tariff in Settings to see an estimated call charge. Compare it with your operator balance because Android call-state timing does not confirm billed duration.',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: Color(0xFF16C7B5), fontSize: 12, fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 8),
           const Text(
             'Duration is based on Android phone-state events. '
             'OFFHOOK can include dialling; it does not confirm that the other party answered.',
