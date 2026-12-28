@@ -262,6 +262,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _loadBackgroundUsage();
         _refreshGuardianStatus();
       }
+      if (DateTime.now().second % 30 == 0) _refreshNetwork();
       if (!monitoring) return;
 
       try {
