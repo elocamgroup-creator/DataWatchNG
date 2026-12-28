@@ -106,9 +106,7 @@ class _HomeScreenState extends State<HomeScreen> {
       bundleSizeMB = p.getDouble('size') ?? 2048;
       voicePerSecond = p.getDouble('voice_per_second') ?? 0;
       monitoring = p.getBool('monitoring_enabled') ?? true;
-      bundleConfigured = p.containsKey('price') &&
-          p.containsKey('size') &&
-          (p.getDouble('price') ?? 0) > 0 &&
+      bundleConfigured = p.containsKey('size') &&
           (p.getDouble('size') ?? 0) > 0;
       alertThreshold = p.getDouble('alert_threshold') ?? 80;
 
@@ -130,7 +128,7 @@ class _HomeScreenState extends State<HomeScreen> {
     await p.setDouble('price', bundlePrice);
     await p.setDouble('size', bundleSizeMB);
     await p.setDouble('voice_per_second', voicePerSecond);
-    bundleConfigured = bundlePrice > 0 && bundleSizeMB > 0;
+    bundleConfigured = bundleSizeMB > 0;
 
     if (mounted) {
       setState(() {});
@@ -679,8 +677,8 @@ class _HomeScreenState extends State<HomeScreen> {
                         : '--'),
                 _mini(
                     'Bundle',
-                    bundlePrice > 0
-                        ? '₦${bundlePrice.toInt()} / ${(bundleSizeMB / 1024).toStringAsFixed(1)}GB'
+                    bundleConfigured
+                        ? '${(bundleSizeMB / 1024).toStringAsFixed(1)} GB'
                         : 'Not configured'),
               ],
             ),
@@ -1010,7 +1008,7 @@ class _HomeScreenState extends State<HomeScreen> {
           const SizedBox(height: 8),
           if (!bundleConfigured)
             const Text(
-              'Set your actual bundle price and size in Settings to activate bundle alerts. No allowance is assumed.',
+              'Enter your actual bundle size in Settings to activate bundle alerts. No allowance is assumed.',
               style: TextStyle(color: Colors.orange),
             )
           else ...[
