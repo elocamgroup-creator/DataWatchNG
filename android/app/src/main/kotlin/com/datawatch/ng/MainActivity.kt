@@ -64,6 +64,9 @@ class MainActivity : FlutterActivity() {
                     }
                 }
 
+                "checkAirtimeBalance" -> sendBalanceUssd("*310#", result)
+                "checkDataBalance" -> sendBalanceUssd("*323#", result)
+
                 "checkBalances" -> {
                     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
                         result.error("UNSUPPORTED", "Automatic USSD balance checks require Android 8 or later.", null)
@@ -223,6 +226,20 @@ class MainActivity : FlutterActivity() {
                 callEvents = null
             }
         })
+    }
+
+    private fun sendBalanceUssd(code: String, result: MethodChannel.Result) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) { result.error("UNSUPPORTED", "Requires Android 8 or later.", null); return }
+        if (checkSelfPermission(Manifest.permission.CALL_PHONE) != PackageManager.PERMISSION_GRANTED) { result.error("PERMISSION_REQUIRED", "Phone permission is required.", null); return }
+        try {
+            val base = getSystemService(Context.TELEPHONY_SERVICE) as TelephonyManager
+            val subId = if (code == "*310#") SubscriptionManager.getDefaultVoiceSubscriptionId() else SubscriptionManager.getDefaultDataSubscriptionId()
+            val manager = if (subId != SubscriptionManager.INVALID_SUBSCRIPTION_ID) base.createForSubscriptionId(subId) else base
+            manager.sendUssdRequest(code, object : TelephonyManager.UssdResponseCallback() {
+                override fun onReceiveUssdResponse(manager: TelephonyManager, request: String, response: CharSequence) { result.success(response.toString()) }
+                override fun onReceiveUssdResponseFailed(manager: TelephonyManager, request: String, failureCode: Int) { result.error("USSD_FAILED", code + " failed (network error " + failureCode + ").", null) }
+            }, Handler(Looper.getMainLooper()))
+        } catch (error: Exception) { result.error("USSD_FAILED", error.message ?: "Network balance request failed.", null) }
     }
 
     private fun startGuardianService(reconfigure: Boolean = false) {
