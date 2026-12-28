@@ -22,7 +22,196 @@ class DataWatchApp extends StatelessWidget {
         primaryColor: const Color(0xFF16C7B5),
         cardColor: const Color(0xFF151F30),
       ),
-      home: BrandSplashScreen(homeBuilder: (_) => const HomeScreen()),
+      home: BrandSplashScreen(homeBuilder: (_) => const AgreementGate()),
+    );
+  }
+}
+
+
+/// Requires the current licence and privacy notice to be accepted before app use.
+class AgreementGate extends StatefulWidget {
+  const AgreementGate({super.key});
+
+  @override
+  State<AgreementGate> createState() => _AgreementGateState();
+}
+
+class _AgreementGateState extends State<AgreementGate> {
+  static const String _agreementVersion = '1.0';
+  static const String _acceptedVersionKey = 'accepted_licence_version';
+  bool _loading = true;
+  bool _accepted = false;
+  bool _confirmed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _checkAcceptance();
+  }
+
+  Future<void> _checkAcceptance() async {
+    final prefs = await SharedPreferences.getInstance();
+    final accepted = prefs.getString(_acceptedVersionKey) == _agreementVersion;
+    if (!mounted) return;
+    setState(() {
+      _accepted = accepted;
+      _loading = false;
+    });
+  }
+
+  Future<void> _accept() async {
+    if (!_confirmed) return;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_acceptedVersionKey, _agreementVersion);
+    if (!mounted) return;
+    setState(() => _accepted = true);
+  }
+
+  Future<void> _decline() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_acceptedVersionKey);
+    if (!mounted) return;
+    await SystemNavigator.pop();
+  }
+
+  Widget _agreementSection(String heading, String body) => Padding(
+        padding: const EdgeInsets.only(bottom: 18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(heading,
+                style: const TextStyle(
+                    color: Color(0xFF16C7B5),
+                    fontWeight: FontWeight.bold,
+                    fontSize: 16)),
+            const SizedBox(height: 7),
+            Text(body,
+                style: const TextStyle(
+                    color: Colors.white70, height: 1.45, fontSize: 13)),
+          ],
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    if (_loading) {
+      return const Scaffold(
+        backgroundColor: Color(0xFF0B1220),
+        body: Center(
+            child: CircularProgressIndicator(color: Color(0xFF16C7B5))),
+      );
+    }
+    if (_accepted) return const HomeScreen();
+
+    return Scaffold(
+      backgroundColor: const Color(0xFF0B1220),
+      appBar: AppBar(
+        automaticallyImplyLeading: false,
+        backgroundColor: const Color(0xFF0B1220),
+        title: const Text('DataWatchNG Agreements'),
+      ),
+      body: SafeArea(
+        child: Column(
+          children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(18, 8, 18, 12),
+              child: Text(
+                'Please read these terms before using DataWatchNG.',
+                style: TextStyle(color: Colors.white, fontSize: 14),
+              ),
+            ),
+            Expanded(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.symmetric(horizontal: 18),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _agreementSection(
+                      '1. END USER LICENCE AGREEMENT',
+                      'DataWatchNG is provided by ELoCAM as a tool for monitoring and managing supported device, mobile-network and usage information. ELoCAM grants you a limited, personal, non-exclusive, non-transferable licence to install and use the app for lawful purposes. You must not reverse engineer, redistribute, misuse, or attempt to interfere with the app or another person’s device or network.',
+                    ),
+                    _agreementSection(
+                      '2. ACCURACY AND SERVICE LIMITATIONS',
+                      'Usage totals, speed, estimated costs, call events and network balances depend on Android, your device, SIM configuration and your mobile operator. Some readings may be delayed, unavailable or estimates. Automatic airtime and data checks may send USSD requests to your operator and may not work on every SIM or plan. Always confirm balances, charges and call records with your operator. DataWatchNG is not a billing system and does not guarantee that estimates match your operator’s records.',
+                    ),
+                    _agreementSection(
+                      '3. DEVICE PERMISSIONS AND FEATURES',
+                      'Depending on the features you choose, Android may ask for permission to access phone state, SIM/network information, app-usage statistics, make USSD/call requests, show notifications or establish the local VPN used by Network Guardian. You can refuse optional permissions, but the related feature may not work. Network Guardian routes selected app traffic through an on-device VPN to block that traffic. Android permits only one active VPN connection at a time.',
+                    ),
+                    _agreementSection(
+                      '4. PRIVACY AND DATA USE NOTICE',
+                      'The current core version does not require an account. App settings, monitoring baselines and locally generated reports are stored on your device. The app reads relevant device/network counters and, when you enable the related features and grant permission, app-usage and phone-state information. Automatic balance checks send the selected USSD request to your mobile operator. Your operator may process that request under its own terms. Protect your device because anyone with access to it may be able to view locally stored app information.',
+                    ),
+                    _agreementSection(
+                      '5. YOUR RESPONSIBILITIES',
+                      'Use the app only on a device you own or are authorised to manage. Obtain any consent required before monitoring another person’s device or usage. Do not use the app to violate privacy, law, network rules or another person’s rights. You are responsible for reviewing Android permission prompts and deciding whether to enable each feature.',
+                    ),
+                    _agreementSection(
+                      '6. AVAILABILITY, LIABILITY AND CHANGES',
+                      'The app is provided on an “as available” basis. To the extent permitted by applicable law, ELoCAM is not responsible for losses caused by inaccurate operator data, unavailable services, device restrictions, interrupted monitoring or reliance on estimates. Nothing in these terms excludes rights or liabilities that cannot lawfully be excluded. ELoCAM may update the app or these terms; a materially revised agreement will be presented for acceptance before further use.',
+                    ),
+                    _agreementSection(
+                      '7. CONTACT',
+                      'For questions about these terms or DataWatchNG, contact ELoCAM at elocamgroup@gmail.com.',
+                    ),
+                    const SizedBox(height: 8),
+                  ],
+                ),
+              ),
+            ),
+            Container(
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
+              decoration: const BoxDecoration(
+                color: Color(0xFF151F30),
+                border: Border(top: BorderSide(color: Color(0xFF26364A))),
+              ),
+              child: Column(
+                children: [
+                  CheckboxListTile(
+                    value: _confirmed,
+                    onChanged: (value) =>
+                        setState(() => _confirmed = value ?? false),
+                    activeColor: const Color(0xFF16C7B5),
+                    checkColor: Colors.black,
+                    contentPadding: EdgeInsets.zero,
+                    controlAffinity: ListTileControlAffinity.leading,
+                    title: const Text(
+                      'I have read and agree to the Licence Agreement and Privacy & Data Use Notice.',
+                      style: TextStyle(color: Colors.white, fontSize: 12),
+                    ),
+                  ),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton(
+                          onPressed: _decline,
+                          child: const Text('Decline'),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: ElevatedButton(
+                          onPressed: _confirmed ? _accept : null,
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: const Color(0xFF16C7B5),
+                            foregroundColor: Colors.black,
+                          ),
+                          child: const Text('Accept & Continue'),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  const Text(
+                    'Agreement version 1.0 • powered by ELoCAM',
+                    style: TextStyle(color: Colors.white38, fontSize: 10),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
