@@ -110,8 +110,8 @@ class MainActivity : FlutterActivity() {
                     getSharedPreferences("guardian_settings", Context.MODE_PRIVATE)
                         .edit().putStringSet("blocked_packages", packages.toMutableSet()).apply()
 
-                    stopService(Intent(this, NetworkGuardianService::class.java))
                     if (packages.isEmpty()) {
+                        stopGuardianService()
                         result.success("stopped")
                     } else {
                         val permissionIntent = VpnService.prepare(this)
@@ -119,10 +119,8 @@ class MainActivity : FlutterActivity() {
                             startActivityForResult(permissionIntent, 2002)
                             result.success("permission_required")
                         } else {
-                            Handler(Looper.getMainLooper()).postDelayed({
-                                startGuardianService()
-                            }, 300)
-                            result.success("started")
+                            startGuardianService(reconfigure = true)
+                            result.success("starting")
                         }
                     }
                 }
@@ -134,9 +132,7 @@ class MainActivity : FlutterActivity() {
                 }
 
                 "stopGuardian" -> {
-                    getSharedPreferences("guardian_settings", Context.MODE_PRIVATE)
-                        .edit().putStringSet("blocked_packages", emptySet()).apply()
-                    stopService(Intent(this, NetworkGuardianService::class.java))
+                    stopGuardianService()
                     result.success(true)
                 }
 
@@ -174,12 +170,27 @@ class MainActivity : FlutterActivity() {
         })
     }
 
-    private fun startGuardianService() {
+    private fun startGuardianService(reconfigure: Boolean = false) {
         val intent = Intent(this, NetworkGuardianService::class.java)
+        if (reconfigure) intent.action = NetworkGuardianService.ACTION_START
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             startForegroundService(intent)
         } else {
             startService(intent)
+        }
+    }
+
+    private fun stopGuardianService() {
+        if (NetworkGuardianService.isRunning) {
+            val intent = Intent(this, NetworkGuardianService::class.java)
+                .setAction(NetworkGuardianService.ACTION_STOP)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                startForegroundService(intent)
+            } else {
+                startService(intent)
+            }
+        } else {
+            stopService(Intent(this, NetworkGuardianService::class.java))
         }
     }
 
