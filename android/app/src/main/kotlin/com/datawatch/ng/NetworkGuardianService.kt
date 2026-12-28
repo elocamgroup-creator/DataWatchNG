@@ -116,7 +116,7 @@ class NetworkGuardianService : VpnService() {
         return builder
             .setContentTitle("DataWatch Network Guardian")
             .setContentText("Selected app network traffic is being blocked")
-            .setSmallIcon(android.R.drawable.ic_lock_lock)
+            .setSmallIcon(android.R.drawable.stat_notify_sync)
             .setOngoing(true)
             .build()
     }
