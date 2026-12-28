@@ -402,7 +402,7 @@ class _RemoveAdsPanelState extends State<RemoveAdsPanel> {
                 style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
             const SizedBox(height: 8),
             const Text(
-              'Advertising helps support the free app. You can also choose to watch an optional ad to pause interstitial ads for 24 hours.',
+              'Advertising helps support the free app. The one-time Remove Ads purchase removes banner, interstitial, rewarded and sponsored business ads. You can also watch an optional ad to pause interstitial ads for 24 hours.',
               style: TextStyle(color: Colors.white70, fontSize: 12),
             ),
             const SizedBox(height: 10),
@@ -486,7 +486,26 @@ class _SponsoredBusinessFeedState extends State<SponsoredBusinessFeed> {
   }
 
   @override
+  void initState() {
+    super.initState();
+    DataWatchMonetization.adsRemoved.addListener(_onAdsRemoved);
+  }
+
+  void _onAdsRemoved() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    DataWatchMonetization.adsRemoved.removeListener(_onAdsRemoved);
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    if (DataWatchMonetization.adsRemoved.value) {
+      return const SizedBox.shrink();
+    }
     return FutureBuilder<List<Map<String, dynamic>>>(
       future: _campaigns,
       builder: (context, snapshot) {
