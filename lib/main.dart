@@ -86,7 +86,6 @@ class _HomeScreenState extends State<HomeScreen> {
     _loadSettings();
     _loadReports();
     _startMonitoring();
-    _setBackgroundService(true);
     _listenForCalls();
     _refreshNetwork();
     _loadPerAppUsage();
@@ -101,11 +100,13 @@ class _HomeScreenState extends State<HomeScreen> {
       bundlePrice = p.getDouble('price') ?? 0;
       bundleSizeMB = p.getDouble('size') ?? 2048;
       voicePerSecond = p.getDouble('voice_per_second') ?? 0;
+      monitoring = p.getBool('monitoring_enabled') ?? true;
 
       priceController.text = bundlePrice.toStringAsFixed(2);
       sizeController.text = bundleSizeMB.toStringAsFixed(2);
       voiceController.text = voicePerSecond.toStringAsFixed(2);
     });
+    await _setBackgroundService(monitoring);
   }
 
   Future<void> _saveSettings() async {
@@ -152,6 +153,8 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _setBackgroundService(bool enabled) async {
+    final p = await SharedPreferences.getInstance();
+    await p.setBool('monitoring_enabled', enabled);
     try {
       await platform.invokeMethod(
         enabled ? "startForegroundService" : "stopForegroundService",
@@ -186,12 +189,6 @@ class _HomeScreenState extends State<HomeScreen> {
         if (_lastRx != null && _lastTx != null) {
           final rxDiff = rx >= _lastRx! ? rx - _lastRx! : 0;
           final txDiff = tx >= _lastTx! ? tx - _lastTx! : 0;
-          final sampleMB = (rxDiff + txDiff) / (1024 * 1024);
-          _dataIntervalStart ??= DateTime.now();
-          _pendingDataMB += sampleMB;
-          if (DateTime.now().difference(_dataIntervalStart!).inSeconds >= 60) {
-            _flushDataReport();
-          }
           if (!mounted) return;
 
           setState(() {
@@ -612,7 +609,6 @@ class _HomeScreenState extends State<HomeScreen> {
               children: [
                 ElevatedButton(
                   onPressed: () {
-                    if (monitoring) _flushDataReport();
                     setState(() {
                       monitoring = !monitoring;
                       _lastRx = null;
@@ -665,16 +661,66 @@ class _HomeScreenState extends State<HomeScreen> {
       );
 
   Future<void> _loadBackgroundUsage() async {
+    if (backgroundUsageLoading) return;
+    backgroundUsageLoading = true;
+
     try {
       final result = await platform
           .invokeMapMethod<dynamic, dynamic>("getBackgroundUsage");
-      if (!mounted || result == null) return;
-      setState(() {
-        backgroundUsage = Map<String, dynamic>.from(result);
-        backgroundUsageLoading = false;
-      });
+      if (result == null) return;
+
+      final rx = (result['rxBytes'] as num?)?.toInt() ?? 0;
+      final tx = (result['txBytes'] as num?)?.toInt() ?? 0;
+      final sampleTime = (result['lastSampleTime'] as num?)?.toInt() ?? 0;
+
+      final prefs = await SharedPreferences.getInstance();
+      final hasBaseline = prefs.containsKey('reported_background_rx') &&
+          prefs.containsKey('reported_background_tx') &&
+          prefs.containsKey('reported_background_time');
+
+      final previousRx = prefs.getInt('reported_background_rx') ?? rx;
+      final previousTx = prefs.getInt('reported_background_tx') ?? tx;
+      final previousTime = prefs.getInt('reported_background_time') ?? sampleTime;
+
+      final addedBytes =
+          (rx >= previousRx ? rx - previousRx : 0) +
+          (tx >= previousTx ? tx - previousTx : 0);
+
+      if (hasBaseline && addedBytes > 0) {
+        final endMs = sampleTime > previousTime
+            ? sampleTime
+            : DateTime.now().millisecondsSinceEpoch;
+        final start = DateTime.fromMillisecondsSinceEpoch(previousTime);
+        final end = DateTime.fromMillisecondsSinceEpoch(endMs);
+        final amountMB = addedBytes / (1024 * 1024);
+
+        dataReports.insert(0, {
+          'startAt': start.toIso8601String(),
+          'endAt': end.toIso8601String(),
+          'durationSecs': end.difference(start).inSeconds,
+          'dataMB': amountMB,
+          'costNGN': bundlePrice > 0 && bundleSizeMB > 0
+              ? amountMB * costPerMB
+              : null,
+          'source': 'background',
+        });
+        if (dataReports.length > 500) dataReports.removeLast();
+        await _saveReports();
+      }
+
+      await prefs.setInt('reported_background_rx', rx);
+      await prefs.setInt('reported_background_tx', tx);
+      await prefs.setInt('reported_background_time', sampleTime);
+
+      if (mounted) {
+        setState(() {
+          backgroundUsage = Map<String, dynamic>.from(result);
+        });
+      }
     } catch (_) {
-      if (mounted) setState(() => backgroundUsageLoading = false);
+      // Keep the last successfully recorded totals.
+    } finally {
+      backgroundUsageLoading = false;
     }
   }
 
@@ -904,6 +950,7 @@ class _HomeScreenState extends State<HomeScreen> {
               subtitle: Text(
                 'Duration: ${_duration(secs)}'
                 '${isCall ? "" : "\nData: ${mb.toStringAsFixed(3)} MB"}'
+                '${r['source'] == 'background' ? "\nSource: Background service" : (isCall ? "" : "\nSource: Live monitor")}'
                 '\nEnd: ${end == null ? "Unavailable" : _stamp(end)}',
               ),
               trailing: Text(
