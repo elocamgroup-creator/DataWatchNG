@@ -81,6 +81,7 @@ class _HomeScreenState extends State<HomeScreen> {
   DateTime? _ringingAt;
   DateTime? _outgoingAttemptAt;
   bool _callWasRinging = false;
+  String _callDirection = 'unknown';
   List<Map<String, dynamic>> dataReports = [];
   List<Map<String, dynamic>> callReports = [];
 
