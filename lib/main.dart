@@ -201,7 +201,20 @@ class _HomeScreenState extends State<HomeScreen> {
         'setBlockedApps',
         {'packages': packages.toList()},
       );
-      await _refreshGuardianStatus();
+      if (response == 'starting' || response == 'started') {
+        for (var attempt = 0; attempt < 12; attempt++) {
+          await Future.delayed(const Duration(milliseconds: 250));
+          await _refreshGuardianStatus();
+          if (guardianActive) break;
+        }
+        if (mounted && !guardianActive) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Network Guardian could not establish the VPN. Check that no other VPN is active.')),
+          );
+        }
+      } else {
+        await _refreshGuardianStatus();
+      }
       if (mounted && response == 'permission_required') {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
@@ -426,6 +439,7 @@ class _HomeScreenState extends State<HomeScreen> {
     if (start == null) return;
     final end = DateTime.now();
     final duration = callSecs;
+    final rate = _callRateAtStart ?? voicePerSecond;
     _callStartTime = null;
     _callRateAtStart = null;
 
@@ -433,9 +447,7 @@ class _HomeScreenState extends State<HomeScreen> {
       'startAt': start.toIso8601String(),
       'endAt': end.toIso8601String(),
       'durationSecs': duration,
-      'costNGN': (_callRateAtStart ?? voicePerSecond) > 0
-          ? duration * (_callRateAtStart ?? voicePerSecond)
-          : null,
+      'costNGN': rate > 0 ? duration * rate : null,
     });
     if (callReports.length > 500) callReports.removeLast();
     await _saveReports();
@@ -480,9 +492,14 @@ class _HomeScreenState extends State<HomeScreen> {
 
   double get totalCost => totalMB * costPerMB;
 
-  double get _activeCallCost => callActive && voicePerSecond > 0
-      ? callSecs * (_callRateAtStart ?? voicePerSecond)
-      : 0;
+  double get _activeCallCost {
+    final baseline = airtimeBalanceSetAt;
+    final startedAt = _callStartTime;
+    if (!callActive || baseline == null || startedAt == null ||
+        startedAt.isBefore(baseline)) return 0;
+    final rate = _callRateAtStart ?? voicePerSecond;
+    return rate > 0 ? callSecs * rate : 0;
+  }
 
   double get _recordedCallCostSinceBalance {
     final baseline = airtimeBalanceSetAt;
