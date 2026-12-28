@@ -337,7 +337,13 @@ class _HomeScreenState extends State<HomeScreen> {
       priceController.text = bundlePrice.toStringAsFixed(2);
       final displaySize = bundleSizeUnit == 'GB' ? bundleSizeMB / 1024 : bundleSizeMB;
       sizeController.text = displaySize.toStringAsFixed(2);
-      voiceController.text = voicePerSecond.toStringAsFixed(2);
+      voiceController.text = (voicePerSecond * 100).toStringAsFixed(2);
+      airtimeBalanceDisplay = p.getString('automatic_airtime_display') ?? 'Not checked';
+      dataBalanceDisplay = p.getString('automatic_data_display') ?? 'Not checked';
+      final automaticAirtime = p.getDouble('automatic_airtime_naira');
+      if (automaticAirtime != null) { startingAirtimeBalance = automaticAirtime; airtimeBalanceConfigured = true; }
+      final automaticDataMb = p.getDouble('automatic_data_balance_mb');
+      if (automaticDataMb != null) dataBalanceController.text = automaticDataMb.toStringAsFixed(2);
       airtimeController.text = airtimeBalanceConfigured ? startingAirtimeBalance.toStringAsFixed(2) : '';
       balanceMode = p.getString('balance_mode') ?? 'Manual';
       dataBalanceController.text = (p.getDouble('manual_data_balance_mb') ?? 0).toStringAsFixed(2);
@@ -349,7 +355,8 @@ class _HomeScreenState extends State<HomeScreen> {
     bundlePrice = double.tryParse(priceController.text) ?? 0;
     final enteredSize = double.tryParse(sizeController.text) ?? 0;
     bundleSizeMB = bundleSizeUnit == 'GB' ? enteredSize * 1024 : enteredSize;
-    voicePerSecond = double.tryParse(voiceController.text) ?? 0;
+    // Settings is entered in kobo/second; call-cost calculations use naira/second.
+    voicePerSecond = (double.tryParse(voiceController.text) ?? 0) / 100;
     final enteredAirtime = double.tryParse(airtimeController.text.trim());
     final updateAirtimeBaseline = enteredAirtime != null &&
         (!airtimeBalanceConfigured || enteredAirtime != startingAirtimeBalance);
@@ -1415,44 +1422,81 @@ class _HomeScreenState extends State<HomeScreen> {
     return '${match.group(1)} ${match.group(2)!.toUpperCase()}';
   }
 
-  Future<void> _refreshBalances() async {
-    if (balanceLoading) return;
-    setState(() => balanceLoading = true);
-    try {
-      final permission = await platform.invokeMethod<bool>('requestBalancePermission');
-      if (permission != true) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Allow phone permission, then tap Refresh balances again.')),
-          );
-        }
-        return;
-      }
-      final result = await platform.invokeMapMethod<dynamic, dynamic>('checkBalances');
-      if (!mounted) return;
-      final airtime = result?['airtime']?.toString() ?? '';
-      final data = result?['data']?.toString() ?? '';
-      setState(() {
-        airtimeBalanceDisplay = _balanceAmount(airtime);
-        dataBalanceDisplay = _balanceData(data);
-      });
-    } on PlatformException catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(e.message ?? 'Automatic balance check failed.')),
-        );
-      }
-    } catch (_) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Could not retrieve balances from the network.')),
-        );
-      }
-    } finally {
-      if (mounted) setState(() => balanceLoading = false);
+  double? _parseAirtimeNaira(String raw) {
+    final match = RegExp(r'(?:₦|NGN|N)\s*([\d,]+(?:\.\d{1,2})?)', caseSensitive: false).firstMatch(raw);
+    if (match == null) return null;
+    return double.tryParse(match.group(1)!.replaceAll(',', ''));
+  }
+
+  double? _parseDataMB(String raw) {
+    final match = RegExp(r'([\d,.]+)\s*(GB|MB|KB)', caseSensitive: false).firstMatch(raw);
+    if (match == null) return null;
+    final amount = double.tryParse(match.group(1)!.replaceAll(',', ''));
+    if (amount == null) return null;
+    switch (match.group(2)!.toUpperCase()) {
+      case 'GB': return amount * 1024;
+      case 'KB': return amount / 1024;
+      default: return amount;
     }
   }
 
+  Future<bool> _ensureBalancePermission() async {
+    final granted = await platform.invokeMethod<bool>('requestBalancePermission');
+    if (granted == true) return true;
+    if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Allow phone permission, then tap the balance button again.')));
+    return false;
+  }
+
+  Future<void> _checkAirtimeBalance() async {
+    if (balanceLoading) return;
+    setState(() => balanceLoading = true);
+    try {
+      if (!await _ensureBalancePermission()) return;
+      final raw = await platform.invokeMethod<String>('checkAirtimeBalance') ?? '';
+      final display = _balanceAmount(raw);
+      final amount = _parseAirtimeNaira(raw);
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('automatic_airtime_display', display);
+      if (amount != null) {
+        await prefs.setDouble('automatic_airtime_naira', amount);
+        await prefs.setDouble('airtime_balance', amount);
+        await prefs.setInt('airtime_balance_set_at', DateTime.now().millisecondsSinceEpoch);
+      }
+      if (!mounted) return;
+      setState(() {
+        airtimeBalanceDisplay = display;
+        if (amount != null) { startingAirtimeBalance = amount; airtimeBalanceConfigured = true; airtimeBalanceSetAt = DateTime.now(); }
+      });
+    } on PlatformException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message ?? 'Could not retrieve airtime balance.')));
+    } finally { if (mounted) setState(() => balanceLoading = false); }
+  }
+
+  Future<void> _checkDataBalance() async {
+    if (balanceLoading) return;
+    setState(() => balanceLoading = true);
+    try {
+      if (!await _ensureBalancePermission()) return;
+      final raw = await platform.invokeMethod<String>('checkDataBalance') ?? '';
+      final display = _balanceData(raw);
+      final amountMb = _parseDataMB(raw);
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('automatic_data_display', display);
+      if (amountMb != null) {
+        await prefs.setDouble('automatic_data_balance_mb', amountMb);
+        await prefs.setDouble('manual_data_balance_mb', amountMb);
+      }
+      if (!mounted) return;
+      setState(() { dataBalanceDisplay = display; if (amountMb != null) dataBalanceController.text = amountMb.toStringAsFixed(2); });
+    } on PlatformException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message ?? 'Could not retrieve data balance.')));
+    } finally { if (mounted) setState(() => balanceLoading = false); }
+  }
+
+  Future<void> _refreshBalances() async {
+    await _checkAirtimeBalance();
+    if (mounted) await _checkDataBalance();
+  }
   Widget _apps() => _card(
         Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1559,7 +1603,7 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
           const SizedBox(height: 10),
           _row('Live internet data speed', _formatCallDataRate(currentSpeed)),
-          _row('Voice tariff', voicePerSecond > 0 ? '₦${voicePerSecond.toStringAsFixed(4)} / sec' : 'Not configured'),
+          _row('Voice tariff', voicePerSecond > 0 ? '${(voicePerSecond * 100).toStringAsFixed(2)} kobo / sec' : 'Not configured'),
           _row('Call cost so far', cost == null ? 'Unavailable' : '₦${cost.toStringAsFixed(2)}'),
           _row('Starting airtime balance', airtimeBalanceConfigured ? '₦${startingAirtimeBalance.toStringAsFixed(2)}' : 'Not entered'),
           _row('Estimated airtime used', airtimeBalanceConfigured ? '₦${_airtimeUsedSinceBalance.toStringAsFixed(2)}' : 'Unavailable'),
@@ -2030,9 +2074,9 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
             if (balanceMode == 'Automatic') ...[
               ElevatedButton.icon(
-                onPressed: balanceLoading ? null : _refreshBalances,
-                icon: const Icon(Icons.refresh),
-                label: Text(balanceLoading ? 'Checking network...' : 'Refresh airtime and data balance'),
+                onPressed: balanceLoading ? null : _checkAirtimeBalance,
+                icon: const Icon(Icons.account_balance_wallet_outlined),
+                label: const Text('Check airtime balance • *310#'),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: const Color(0xFF16C7B5),
                   foregroundColor: Colors.black,
@@ -2040,6 +2084,11 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
               ),
               _row('Detected airtime', airtimeBalanceDisplay),
+              ElevatedButton.icon(
+                onPressed: balanceLoading ? null : _checkDataBalance,
+                icon: const Icon(Icons.data_usage),
+                label: const Text('Check data balance • *323#'),
+              ),
               _row('Detected data balance', dataBalanceDisplay),
             ] else ...[
               const Text('Current Airtime Balance (₦)'),
@@ -2057,12 +2106,12 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             ],
             const SizedBox(height: 8),
-            const Text('Voice Tariff (₦ per second, if known)'),
+            const Text('Voice Tariff (kobo per second, if known)'),
             TextField(
               controller: voiceController,
-              keyboardType: TextInputType.number,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
               decoration: const InputDecoration(
-                  border: OutlineInputBorder(), hintText: 'Leave 0 if unknown'),
+                  border: OutlineInputBorder(), hintText: 'e.g. 15.00 kobo/sec; 0 if unknown'),
             ),
             const SizedBox(height: 12),
             ElevatedButton(
