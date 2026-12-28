@@ -78,6 +78,10 @@ class _HomeScreenState extends State<HomeScreen> {
   bool callActive = false;
 
   DateTime? _callStartTime;
+  DateTime? _ringingAt;
+  DateTime? _outgoingAttemptAt;
+  bool _callWasRinging = false;
+  String _callDirection = 'unknown';
   List<Map<String, dynamic>> dataReports = [];
   List<Map<String, dynamic>> callReports = [];
 
@@ -397,64 +401,89 @@ class _HomeScreenState extends State<HomeScreen> {
 
   void _listenForCalls() {
     _callSubscription?.cancel();
-
     _callSubscription = callChannel.receiveBroadcastStream().listen((event) {
       if (!mounted || event is! Map) return;
-
       final state = event['state']?.toString() ?? 'UNAVAILABLE';
 
-      setState(() {
-        if (state == 'PERMISSION_REQUIRED') {
-          callStatus = 'Phone permission required';
-          return;
-        }
+      if (state == 'PERMISSION_REQUIRED' || state == 'UNAVAILABLE') {
+        setState(() => callStatus = state == 'PERMISSION_REQUIRED'
+            ? 'Phone permission required'
+            : 'Call monitoring unavailable');
+        return;
+      }
 
-        if (state == 'UNAVAILABLE') {
-          callStatus = 'Call monitoring unavailable';
-          return;
-        }
-
-        if (state == 'RINGING') {
+      if (state == 'RINGING') {
+        setState(() {
+          _callWasRinging = true;
+          _ringingAt = DateTime.now();
+          _callDirection = 'incoming';
+          _outgoingAttemptAt = null;
           callStatus = 'Incoming call ringing';
-        } else if (state == 'OFFHOOK') {
-          if (!callActive) {
+        });
+      } else if (state == 'OFFHOOK') {
+        if (_callWasRinging && !callActive) {
+          setState(() {
+            _callDirection = 'incoming';
             callSecs = 0;
             _callStartTime = DateTime.now();
             _callRateAtStart = voicePerSecond > 0 ? voicePerSecond : null;
             callActive = true;
+            callStatus = 'Incoming call answered';
             _startCallTimer();
-          }
-          callStatus = 'Phone call active (OFFHOOK)';
-        } else if (state == 'IDLE') {
-          if (callActive) _recordCallReport();
+          });
+        } else if (!callActive && _outgoingAttemptAt == null) {
+          setState(() {
+            _callDirection = 'outgoing';
+            _outgoingAttemptAt = DateTime.now();
+            callSecs = 0;
+            callStatus = 'Outgoing call connecting — waiting for answer confirmation';
+          });
+        }
+      } else if (state == 'IDLE') {
+        if (callActive) {
+          _recordCallReport(callType: 'incoming');
+        } else if (_callWasRinging) {
+          _recordCallReport(callType: 'missed', startAt: _ringingAt, durationSecs: 0);
+        } else if (_outgoingAttemptAt != null) {
+          _recordCallReport(callType: 'outgoing', startAt: _outgoingAttemptAt);
+        }
+        setState(() {
           callActive = false;
           _callTimer?.cancel();
+          _callStartTime = null;
+          _callRateAtStart = null;
+          _ringingAt = null;
+          _outgoingAttemptAt = null;
+          _callWasRinging = false;
+          _callDirection = 'unknown';
           callStatus = 'No active call';
-        }
-      });
-    }, onError: (_) {
-      if (mounted) {
-        setState(() => callStatus = 'Call monitoring unavailable');
+        });
       }
+    }, onError: (_) {
+      if (mounted) setState(() => callStatus = 'Call monitoring unavailable');
     });
-
     platform.invokeMethod('requestPhonePermission').catchError((_) => false);
   }
 
-  Future<void> _recordCallReport() async {
-    final start = _callStartTime;
+  Future<void> _recordCallReport({
+    required String callType,
+    DateTime? startAt,
+    int? durationSecs,
+  }) async {
+    final start = startAt ?? _callStartTime;
     if (start == null) return;
     final end = DateTime.now();
-    final duration = callSecs;
+    final duration = durationSecs ?? (callActive ? callSecs : null);
     final rate = _callRateAtStart ?? voicePerSecond;
-    _callStartTime = null;
-    _callRateAtStart = null;
-
     callReports.insert(0, {
       'startAt': start.toIso8601String(),
       'endAt': end.toIso8601String(),
+      'callType': callType,
       'durationSecs': duration,
-      'costNGN': rate > 0 ? duration * rate : null,
+      'durationVerified': duration != null,
+      'costNGN': duration != null && duration > 0 && rate > 0
+          ? duration * rate
+          : null,
     });
     if (callReports.length > 500) callReports.removeLast();
     await _saveReports();
@@ -482,6 +511,9 @@ class _HomeScreenState extends State<HomeScreen> {
     final bytesPerSecond = mbPerSecond * 1024 * 1024;
     return '${bytesPerSecond.toStringAsFixed(0)} B/s';
   }
+
+  String _formatCallDataRate(double mbPerSecond) =>
+      '${(mbPerSecond * 1024).toStringAsFixed(1)} KB/s';
 
   void _resetSession() {
     setState(() {
@@ -931,6 +963,8 @@ class _HomeScreenState extends State<HomeScreen> {
             _row('Upload speed', _formatRate(uploadMBs)),
             const Divider(),
             _row('Session traffic', '${totalMB.toStringAsFixed(2)} MB'),
+            _row('Cost per MB', bundlePrice > 0 && bundleSizeMB > 0 ? '₦${costPerMB.toStringAsFixed(4)}' : 'Configure bundle price and size'),
+            _row('Estimated session data cost', bundlePrice > 0 && bundleSizeMB > 0 ? '₦${totalCost.toStringAsFixed(2)}' : 'Unavailable — tariff not configured'),
             _row("Background total since monitoring started",
                 "${_formatBytes(backgroundUsage["rxBytes"])} received, ${_formatBytes(backgroundUsage["txBytes"])} sent"),
             _row('Monitoring time', '${elapsedSec}s'),
@@ -1033,6 +1067,28 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  Future<void> _refreshAppUsage() async {
+    if (appUsageLoading) return;
+    setState(() {
+      appUsageLoading = true;
+      appUsage = [];
+      appUsageUpdatedAt = null;
+      appUsageError = null;
+    });
+    try {
+      await platform.invokeMethod('resetAppUsageBaseline');
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        appUsageLoading = false;
+        appUsageError = 'Unable to reset the app usage baseline.';
+      });
+      return;
+    }
+    if (mounted) setState(() => appUsageLoading = false);
+    await _loadPerAppUsage();
+  }
+
   Future<void> _loadPerAppUsage() async {
     if (!mounted || appUsageLoading) return;
     setState(() {
@@ -1115,8 +1171,8 @@ class _HomeScreenState extends State<HomeScreen> {
             const SizedBox(height: 12),
             Row(children: [
               ElevatedButton(
-                  onPressed: appUsageLoading ? null : _loadPerAppUsage,
-                  child: Text(appUsageLoading ? "Loading..." : "Refresh")),
+                  onPressed: appUsageLoading ? null : _refreshAppUsage,
+                  child: Text(appUsageLoading ? "Resetting..." : "Refresh")),
               const SizedBox(width: 10),
               if (appUsageError == "USAGE_ACCESS_REQUIRED")
                 ElevatedButton(
@@ -1202,7 +1258,8 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
           const SizedBox(height: 10),
-          _row('Call rate', voicePerSecond > 0 ? '₦${voicePerSecond.toStringAsFixed(4)} / sec' : 'Not configured'),
+          _row('Live internet data speed', _formatCallDataRate(currentSpeed)),
+          _row('Voice tariff', voicePerSecond > 0 ? '₦${voicePerSecond.toStringAsFixed(4)} / sec' : 'Not configured'),
           _row('Call cost so far', cost == null ? 'Unavailable' : '₦${cost.toStringAsFixed(2)}'),
           _row('Starting airtime balance', airtimeBalanceConfigured ? '₦${startingAirtimeBalance.toStringAsFixed(2)}' : 'Not entered'),
           _row('Estimated airtime used', airtimeBalanceConfigured ? '₦${_airtimeUsedSinceBalance.toStringAsFixed(2)}' : 'Unavailable'),
@@ -1215,11 +1272,25 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
           const SizedBox(height: 8),
           const Text(
-            'Duration is based on Android phone-state events. '
-            'OFFHOOK can include dialling; it does not confirm that the other party answered.',
+            'Incoming call timing starts when the call is answered. Android does not expose a reliable outgoing-answer event to ordinary apps, so outgoing calls are classified but their duration and charge remain unverified.',
             textAlign: TextAlign.center,
             style: TextStyle(color: Colors.grey, fontSize: 12),
           ),
+          if (callReports.isNotEmpty) ...[
+            const Divider(height: 24),
+            const Align(alignment: Alignment.centerLeft, child: Text('Recent calls', style: TextStyle(fontWeight: FontWeight.bold))),
+            ...callReports.take(5).map((r) {
+              final type = r['callType']?.toString() ?? 'unknown';
+              final duration = r['durationSecs'] as num?;
+              return ListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                title: Text(type[0].toUpperCase() + type.substring(1)),
+                subtitle: Text(duration == null ? 'Duration not confirmed' : 'Duration: ${_duration(duration.toInt())}'),
+                trailing: Text(r['costNGN'] == null ? 'N/A' : '₦${(r['costNGN'] as num).toStringAsFixed(2)}'),
+              );
+            }),
+          ],
         ],
       ),
     );
@@ -1411,14 +1482,16 @@ class _HomeScreenState extends State<HomeScreen> {
       final start = DateTime.tryParse(r['startAt']?.toString() ?? '');
       final duration = (r['durationSecs'] as num?)?.toInt() ?? 0;
       final cost = r['costNGN'] as num?;
-      return [start == null ? 'Unavailable' : _stamp(start), _duration(duration), cost == null ? 'N/A' : 'NGN ${cost.toStringAsFixed(2)}'];
+      final type = r['callType']?.toString() ?? 'unknown';
+      final durationLabel = r['durationSecs'] == null ? 'Not confirmed' : _duration(duration);
+      return [start == null ? 'Unavailable' : _stamp(start), type, durationLabel, cost == null ? 'N/A' : 'NGN ${cost.toStringAsFixed(2)}'];
     }).toList();
     pdf.addPage(pw.MultiPage(build: (context) => [
       pw.Header(level: 0, text: 'DataWatchNG - Call Usage Report'),
       pw.Paragraph(text: 'Generated: ${DateTime.now().toLocal()}'),
       pw.TableHelper.fromTextArray(
-        headers: ['Date / Time', 'Duration', 'Estimated cost'],
-        data: rows.isEmpty ? [['No records', '-', '-']] : rows,
+        headers: ['Date / Time', 'Call type', 'Duration', 'Estimated cost'],
+        data: rows.isEmpty ? [['No records', '-', '-', '-']] : rows,
         headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold),
       ),
     ]));
@@ -1525,11 +1598,12 @@ class _HomeScreenState extends State<HomeScreen> {
         ...callReports.take(100).map((r) {
           final start = DateTime.tryParse(r['startAt']?.toString() ?? '');
           final end = DateTime.tryParse(r['endAt']?.toString() ?? '');
-          final secs = (r['durationSecs'] as num?)?.toInt() ?? 0;
+          final duration = r['durationSecs'] as num?;
           final cost = r['costNGN'] as num?;
+          final type = r['callType']?.toString() ?? 'unknown';
           return ListTile(contentPadding: EdgeInsets.zero,
-            title: Text(start == null ? 'Timestamp unavailable' : _stamp(start)),
-            subtitle: Text('Duration: ${_duration(secs)}\\nEnd: ${end == null ? 'Unavailable' : _stamp(end)}'),
+            title: Text('${type.toUpperCase()} • ${start == null ? 'Timestamp unavailable' : _stamp(start)}'),
+            subtitle: Text('Duration: ${duration == null ? 'Not confirmed' : _duration(duration.toInt())}\\nEnd: ${end == null ? 'Unavailable' : _stamp(end)}'),
             trailing: Text(cost == null ? 'Tariff N/A' : '₦${cost.toStringAsFixed(2)}'));
         }),
       ])),
