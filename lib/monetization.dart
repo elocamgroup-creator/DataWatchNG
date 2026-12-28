@@ -448,33 +448,44 @@ class _RemoveAdsPanelState extends State<RemoveAdsPanel> {
 
 /// A remote feed lets ELoCAM approve, schedule and remove sponsored campaigns
 /// without shipping a new APK. Each item must be marked active by the feed.
-class SponsoredBusinessFeed extends StatelessWidget {
+class SponsoredBusinessFeed extends StatefulWidget {
   const SponsoredBusinessFeed({super.key});
 
   @override
+  State<SponsoredBusinessFeed> createState() => _SponsoredBusinessFeedState();
+}
+
+class _SponsoredBusinessFeedState extends State<SponsoredBusinessFeed> {
+  late final Future<List<Map<String, dynamic>>> _campaigns = _loadCampaigns();
+
+  Future<List<Map<String, dynamic>>> _loadCampaigns() async {
+    final uri = Uri.tryParse(DataWatchMonetization.sponsorFeedUrl);
+    if (uri == null || uri.scheme != 'https') return [];
+    try {
+      final response = await http.get(uri).timeout(const Duration(seconds: 8));
+      if (response.statusCode != 200) return [];
+      final decoded = jsonDecode(response.body);
+      if (decoded is! List) return [];
+      return decoded
+          .whereType<Map>()
+          .where((item) =>
+              item['active'] == true &&
+              (item['headline']?.toString().isNotEmpty ?? false))
+          .take(3)
+          .map((item) => Map<String, dynamic>.from(item))
+          .toList();
+    } catch (_) {
+      return [];
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final rawUrl = DataWatchMonetization.sponsorFeedUrl;
-    final uri = Uri.tryParse(rawUrl);
-    if (uri == null || uri.scheme != 'https') return const SizedBox.shrink();
-
-    return FutureBuilder<http.Response>(
-      future: http.get(uri).timeout(const Duration(seconds: 8)),
+    return FutureBuilder<List<Map<String, dynamic>>>(
+      future: _campaigns,
       builder: (context, snapshot) {
-        if (!snapshot.hasData || snapshot.data!.statusCode != 200) {
-          return const SizedBox.shrink();
-        }
-        dynamic decoded;
-        try {
-          decoded = jsonDecode(snapshot.data!.body);
-        } catch (_) {
-          return const SizedBox.shrink();
-        }
-        if (decoded is! List) return const SizedBox.shrink();
-        final campaigns = decoded.whereType<Map>().where((item) =>
-            item['active'] == true &&
-            (item['headline']?.toString().isNotEmpty ?? false)).toList();
+        final campaigns = snapshot.data ?? [];
         if (campaigns.isEmpty) return const SizedBox.shrink();
-
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -485,11 +496,12 @@ class SponsoredBusinessFeed extends StatelessWidget {
                       color: Color(0xFF16C7B5),
                       fontWeight: FontWeight.bold)),
             ),
-            ...campaigns.take(3).map((campaign) {
+            ...campaigns.map((campaign) {
               final name = campaign['businessName']?.toString() ?? 'Business';
               final headline = campaign['headline'].toString();
               final description = campaign['description']?.toString() ?? '';
-              final image = Uri.tryParse(campaign['imageUrl']?.toString() ?? '');
+              final image =
+                  Uri.tryParse(campaign['imageUrl']?.toString() ?? '');
               final destination =
                   Uri.tryParse(campaign['destinationUrl']?.toString() ?? '');
               return Card(
@@ -497,14 +509,21 @@ class SponsoredBusinessFeed extends StatelessWidget {
                 margin: const EdgeInsets.all(12),
                 child: ListTile(
                   leading: image != null && image.scheme == 'https'
-                      ? Image.network(image.toString(),
-                          width: 52, height: 52, fit: BoxFit.cover,
+                      ? Image.network(
+                          image.toString(),
+                          width: 52,
+                          height: 52,
+                          fit: BoxFit.cover,
                           errorBuilder: (_, __, ___) =>
-                              const Icon(Icons.business))
+                              const Icon(Icons.business),
+                        )
                       : const Icon(Icons.business),
                   title: Text(headline),
-                  subtitle: Text('$name • $description\nSponsored',
-                      maxLines: 3, overflow: TextOverflow.ellipsis),
+                  subtitle: Text(
+                    '$name • $description\\nSponsored',
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                   trailing: const Icon(Icons.open_in_new),
                   onTap: destination != null && destination.scheme == 'https'
                       ? () => launchUrl(destination,
