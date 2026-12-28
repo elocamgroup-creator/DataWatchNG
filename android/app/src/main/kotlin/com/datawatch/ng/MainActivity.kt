@@ -108,7 +108,7 @@ class MainActivity : FlutterActivity() {
                 "setBlockedApps" -> {
                     val packages = (call.argument<List<String>>("packages") ?: emptyList()).toSet()
                     getSharedPreferences("guardian_settings", Context.MODE_PRIVATE)
-                        .edit().putStringSet("blocked_packages", packages).apply()
+                        .edit().putStringSet("blocked_packages", packages.toMutableSet()).apply()
 
                     stopService(Intent(this, NetworkGuardianService::class.java))
                     if (packages.isEmpty()) {
@@ -129,7 +129,7 @@ class MainActivity : FlutterActivity() {
 
                 "getBlockedApps" -> {
                     val packages = getSharedPreferences("guardian_settings", Context.MODE_PRIVATE)
-                        .getStringSet("blocked_packages", emptySet()) ?: emptySet()
+                        .getStringSet("blocked_packages", mutableSetOf<String>()) ?: mutableSetOf<String>()
                     result.success(packages.toList())
                 }
 
