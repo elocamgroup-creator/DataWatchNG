@@ -9,6 +9,7 @@ import android.net.ConnectivityManager
 import android.app.usage.NetworkStats
 import android.app.usage.NetworkStatsManager
 import android.net.TrafficStats
+import android.net.VpnService
 import android.os.Build
 import android.os.Process
 import android.provider.Settings
@@ -100,6 +101,24 @@ class MainActivity : FlutterActivity() {
                     result.success(true)
                 }
 
+                "startGuardian" -> {
+                    val permissionIntent = VpnService.prepare(this)
+                    if (permissionIntent != null) {
+                        startActivityForResult(permissionIntent, 2002)
+                        result.success("permission_required")
+                    } else {
+                        startGuardianService()
+                        result.success("started")
+                    }
+                }
+
+                "stopGuardian" -> {
+                    stopService(Intent(this, NetworkGuardianService::class.java))
+                    result.success(true)
+                }
+
+                "isGuardianActive" -> result.success(NetworkGuardianService.isRunning)
+
                 "showNotification" -> result.success(false)
 
                 else -> result.notImplemented()
@@ -130,6 +149,22 @@ class MainActivity : FlutterActivity() {
                 callEvents = null
             }
         })
+    }
+
+    private fun startGuardianService() {
+        val intent = Intent(this, NetworkGuardianService::class.java)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            startForegroundService(intent)
+        } else {
+            startService(intent)
+        }
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 2002 && resultCode == RESULT_OK) {
+            startGuardianService()
+        }
     }
 
     private fun startCallListener() {
