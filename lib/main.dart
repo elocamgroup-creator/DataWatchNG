@@ -873,7 +873,7 @@ class _HomeScreenState extends State<HomeScreen> {
             _row('Upload speed', _formatRate(uploadMBs)),
             const Divider(),
             _row('Session traffic', '${totalMB.toStringAsFixed(2)} MB'),
-            _row("Service-monitored traffic",
+            _row("Background total since monitoring started",
                 "${_formatBytes(backgroundUsage["rxBytes"])} received, ${_formatBytes(backgroundUsage["txBytes"])} sent"),
             _row('Monitoring time', '${elapsedSec}s'),
             _row('Estimated time for 1 MB',
@@ -1432,41 +1432,6 @@ class _HomeScreenState extends State<HomeScreen> {
           Text('Data cost: ${totalCost(data)}'),
           Text('Calls recorded: ${calls.length}'),
           Text('Call cost: ${totalCost(calls)}'),
-        ],
-      ));
-    }
-
-    Widget reportList(
-        String heading, List<Map<String, dynamic>> rows, bool isCall) {
-      return _card(Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(heading,
-              style:
-                  const TextStyle(fontWeight: FontWeight.bold, fontSize: 17)),
-          if (rows.isEmpty)
-            const Text('No reports recorded yet.',
-                style: TextStyle(color: Colors.grey)),
-          ...rows.take(100).map((r) {
-            final start = DateTime.tryParse(r['startAt']?.toString() ?? '');
-            final end = DateTime.tryParse(r['endAt']?.toString() ?? '');
-            final secs = (r['durationSecs'] as num?)?.toInt() ?? 0;
-            final cost = r['costNGN'] as num?;
-            final mb = (r['dataMB'] as num?)?.toDouble() ?? 0;
-            return ListTile(
-              contentPadding: EdgeInsets.zero,
-              title:
-                  Text(start == null ? 'Timestamp unavailable' : _stamp(start)),
-              subtitle: Text(
-                'Duration: ${_duration(secs)}'
-                '${isCall ? "" : "\nData: ${mb.toStringAsFixed(3)} MB"}'
-                '${r['source'] == 'background' ? "\nSource: Background service" : (isCall ? "" : "\nSource: Live monitor")}'
-                '\nEnd: ${end == null ? "Unavailable" : _stamp(end)}',
-              ),
-              trailing: Text(
-                  cost == null ? 'Tariff N/A' : '₦${cost.toStringAsFixed(2)}'),
-            );
-          }),
         ],
       ));
     }
