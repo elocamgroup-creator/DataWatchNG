@@ -26,8 +26,11 @@ class DataWatchMonetization {
   static const String purchaseVerifyUrl =
       String.fromEnvironment('PURCHASE_VERIFY_URL');
 
+  static bool _consentAllowsAds = false;
+  static bool _privacyOptionsRequired = false;
   static bool get adsConfigured =>
       enabled &&
+      _consentAllowsAds &&
       _validAdUnit(bannerId) &&
       _validAdUnit(interstitialId) &&
       _validAdUnit(rewardedId) &&
@@ -38,8 +41,47 @@ class DataWatchMonetization {
       value.startsWith('ca-app-pub-') && value.contains('/');
 
   static Future<void> initialize() async {
-    if (!adsConfigured) return;
-    await MobileAds.instance.initialize();
+    if (!enabled ||
+        !_validAdUnit(bannerId) ||
+        !_validAdUnit(interstitialId) ||
+        !_validAdUnit(rewardedId) ||
+        !appId.startsWith('ca-app-pub-') ||
+        !appId.contains('~')) return;
+
+    final completed = Completer<void>();
+    Future<void> finishConsentFlow() async {
+      _consentAllowsAds =
+          await ConsentInformation.instance.canRequestAds();
+      _privacyOptionsRequired =
+          await ConsentInformation.instance.getPrivacyOptionsRequirementStatus() ==
+              PrivacyOptionsRequirementStatus.required;
+      if (_consentAllowsAds) await MobileAds.instance.initialize();
+      if (!completed.isCompleted) completed.complete();
+    }
+
+    ConsentInformation.instance.requestConsentInfoUpdate(
+      ConsentRequestParameters(),
+      () async {
+        ConsentForm.loadAndShowConsentFormIfRequired((error) async {
+          await finishConsentFlow();
+        });
+      },
+      (error) async {
+        // Previously collected consent may still permit ad requests.
+        await finishConsentFlow();
+      },
+    );
+    await completed.future.timeout(const Duration(seconds: 25),
+        onTimeout: () {});
+  }
+
+  static bool get privacyOptionsRequired => _privacyOptionsRequired;
+
+  static Future<void> showPrivacyOptions() async {
+    if (!_privacyOptionsRequired) return;
+    ConsentForm.showPrivacyOptionsForm((error) async {
+      _consentAllowsAds = await ConsentInformation.instance.canRequestAds();
+    });
   }
 
   static int _navigationCount = 0;
