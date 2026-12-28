@@ -2176,7 +2176,7 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             ],
             const SizedBox(height: 8),
-            const Text('Call tariffs for $network (kobo/second)'),
+            Text('Call tariffs for $network (kobo/second)'),
             DropdownButton<double>(
               value: const [11, 12, 15, 18, 20, 22, 25, 30, 33, 35, 40, 45, 50, 60, 75, 100, 150, 200, 300]
                       .contains(double.tryParse(voiceController.text))
@@ -2203,7 +2203,7 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             ),
             const SizedBox(height: 12),
-            const Text('PAYG data tariffs for $network (₦/MB)'),
+            Text('PAYG data tariffs for $network (₦/MB)'),
             DropdownButton<double>(
               value: const [1, 1.5, 2, 2.5, 3, 3.07, 3.5, 4, 4.5, 4.6, 5, 6, 7.5, 10, 12, 15, 20, 25, 30, 40, 50, 75, 100]
                       .contains(double.tryParse(paygDataRateController.text))
