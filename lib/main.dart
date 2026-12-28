@@ -4,6 +4,8 @@ import 'package:material_ui/material_ui.dart';
 import 'brand_splash_screen.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:pdf/widgets.dart' as pw;
+import 'package:printing/printing.dart';
 
 void main() => runApp(const DataWatchApp());
 
@@ -57,6 +59,10 @@ class _HomeScreenState extends State<HomeScreen> {
   Set<String> blockedPackages = {};
   bool bundleConfigured = false;
   double alertThreshold = 80;
+  String bundleSizeUnit = 'MB';
+  DateTime? _lastTrafficSampleAt;
+  DateTime? _lastAppUsageRefreshAt;
+  bool reportsLoaded = false;
 
   Timer? _timer;
   StreamSubscription<dynamic>? _callSubscription;
@@ -87,8 +93,13 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
-    _loadSettings();
-    _loadReports();
+    _initialize();
+  }
+
+  Future<void> _initialize() async {
+    await _loadSettings();
+    await _loadReports();
+    if (!mounted) return;
     _startMonitoring();
     _listenForCalls();
     _refreshNetwork();
@@ -109,9 +120,11 @@ class _HomeScreenState extends State<HomeScreen> {
       bundleConfigured = p.containsKey('size') &&
           (p.getDouble('size') ?? 0) > 0;
       alertThreshold = p.getDouble('alert_threshold') ?? 80;
+      bundleSizeUnit = p.getString('bundle_size_unit') ?? 'MB';
 
       priceController.text = bundlePrice.toStringAsFixed(2);
-      sizeController.text = bundleSizeMB.toStringAsFixed(2);
+      final displaySize = bundleSizeUnit == 'GB' ? bundleSizeMB / 1024 : bundleSizeMB;
+      sizeController.text = displaySize.toStringAsFixed(2);
       voiceController.text = voicePerSecond.toStringAsFixed(2);
     });
     await _setBackgroundService(monitoring);
@@ -119,7 +132,8 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _saveSettings() async {
     bundlePrice = double.tryParse(priceController.text) ?? 0;
-    bundleSizeMB = double.tryParse(sizeController.text) ?? 2048;
+    final enteredSize = double.tryParse(sizeController.text) ?? 0;
+    bundleSizeMB = bundleSizeUnit == 'GB' ? enteredSize * 1024 : enteredSize;
     voicePerSecond = double.tryParse(voiceController.text) ?? 0;
 
     if (bundleSizeMB <= 0) bundleSizeMB = 2048;
@@ -127,6 +141,7 @@ class _HomeScreenState extends State<HomeScreen> {
     final p = await SharedPreferences.getInstance();
     await p.setDouble('price', bundlePrice);
     await p.setDouble('size', bundleSizeMB);
+    await p.setString('bundle_size_unit', bundleSizeUnit);
     await p.setDouble('voice_per_second', voicePerSecond);
     bundleConfigured = bundleSizeMB > 0;
 
@@ -263,6 +278,12 @@ class _HomeScreenState extends State<HomeScreen> {
         _refreshGuardianStatus();
       }
       if (DateTime.now().second % 30 == 0) _refreshNetwork();
+      final now = DateTime.now();
+      if (_lastAppUsageRefreshAt == null ||
+          now.difference(_lastAppUsageRefreshAt!).inSeconds >= 60) {
+        _lastAppUsageRefreshAt = now;
+        _loadPerAppUsage();
+      }
       if (!monitoring) return;
 
       try {
@@ -282,16 +303,19 @@ class _HomeScreenState extends State<HomeScreen> {
           return;
         }
 
-        if (_lastRx != null && _lastTx != null) {
+        final sampledAt = DateTime.now();
+        if (_lastRx != null && _lastTx != null && _lastTrafficSampleAt != null) {
           final rxDiff = rx >= _lastRx! ? rx - _lastRx! : 0;
           final txDiff = tx >= _lastTx! ? tx - _lastTx! : 0;
-          if (!mounted) return;
-
+          final intervalSeconds = sampledAt.difference(_lastTrafficSampleAt!).inMicroseconds / 1000000;
+          if (!mounted || intervalSeconds <= 0) return;
+          final rxMB = rxDiff / (1024 * 1024);
+          final txMB = txDiff / (1024 * 1024);
           setState(() {
-            downloadMBs = rxDiff / (1024 * 1024);
-            uploadMBs = txDiff / (1024 * 1024);
-            totalMB += (rxDiff + txDiff) / (1024 * 1024);
-            elapsedSec++;
+            downloadMBs = rxMB / intervalSeconds;
+            uploadMBs = txMB / intervalSeconds;
+            totalMB += rxMB + txMB;
+            elapsedSec = elapsedSec + intervalSeconds.round();
             trafficAvailable = true;
           });
         } else if (mounted) {
@@ -304,6 +328,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
         _lastRx = rx;
         _lastTx = tx;
+        _lastTrafficSampleAt = sampledAt;
       } catch (_) {
         if (mounted) {
           setState(() {
@@ -395,6 +420,26 @@ class _HomeScreenState extends State<HomeScreen> {
 
   double get secPerMB => currentSpeed > 0 ? 1 / currentSpeed : 0;
 
+  String _formatRate(double mbPerSecond) {
+    if (mbPerSecond >= 1) return '${mbPerSecond.toStringAsFixed(2)} MB/s';
+    final kbPerSecond = mbPerSecond * 1024;
+    if (kbPerSecond >= 1) return '${kbPerSecond.toStringAsFixed(1)} KB/s';
+    final bytesPerSecond = mbPerSecond * 1024 * 1024;
+    return '${bytesPerSecond.toStringAsFixed(0)} B/s';
+  }
+
+  void _resetSession() {
+    setState(() {
+      totalMB = 0;
+      elapsedSec = 0;
+      downloadMBs = 0;
+      uploadMBs = 0;
+      _lastRx = null;
+      _lastTx = null;
+      _lastTrafficSampleAt = null;
+    });
+  }
+
   double get costPerSec => currentSpeed * costPerMB;
 
   double get totalCost => totalMB * costPerMB;
@@ -416,6 +461,7 @@ class _HomeScreenState extends State<HomeScreen> {
       callReports = (p.getStringList('call_reports') ?? [])
           .map((e) => Map<String, dynamic>.from(jsonDecode(e) as Map))
           .toList();
+      reportsLoaded = true;
     });
   }
 
@@ -606,8 +652,8 @@ class _HomeScreenState extends State<HomeScreen> {
                       children: [
                         Text(
                           trafficAvailable
-                              ? '${currentSpeed.toStringAsFixed(2)} MB/s'
-                              : '-- MB/s',
+                              ? _formatRate(currentSpeed)
+                              : 'Waiting for data',
                           style: const TextStyle(
                               fontSize: 32, fontWeight: FontWeight.w900),
                         ),
@@ -628,7 +674,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             fontSize: 17,
                           ),
                         ),
-                        const Text('Time per MB',
+                        const Text('Estimated time for 1 MB',
                             style: TextStyle(color: Colors.grey, fontSize: 12)),
                       ],
                     ),
@@ -647,6 +693,13 @@ class _HomeScreenState extends State<HomeScreen> {
                     style: TextStyle(color: Colors.grey, fontSize: 12),
                   ),
                 const SizedBox(height: 10),
+                Text(
+                  trafficAvailable && currentSpeed > 0
+                      ? 'At the current speed, 1 MB takes about ${secPerMB.toStringAsFixed(1)} seconds.'
+                      : 'Time per MB appears when mobile data is moving.',
+                  style: const TextStyle(color: Colors.grey, fontSize: 12),
+                ),
+                const SizedBox(height: 6),
                 Text(
                   'Session traffic: ${totalMB.toStringAsFixed(2)} MB in ${elapsedSec}s',
                   style: const TextStyle(color: Colors.grey),
@@ -691,6 +744,13 @@ class _HomeScreenState extends State<HomeScreen> {
           _card(
             Column(
               children: [
+                OutlinedButton.icon(
+                  onPressed: _resetSession,
+                  icon: const Icon(Icons.refresh),
+                  label: const Text('Reset session counters'),
+                  style: OutlinedButton.styleFrom(minimumSize: const Size(double.infinity, 44)),
+                ),
+                const SizedBox(height: 8),
                 ElevatedButton(
                   onPressed: () {
                     setState(() {
@@ -724,15 +784,15 @@ class _HomeScreenState extends State<HomeScreen> {
             const Text('Live Data Monitor',
                 style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
             const SizedBox(height: 12),
-            _row('Download speed', '${downloadMBs.toStringAsFixed(3)} MB/s'),
-            _row('Upload speed', '${uploadMBs.toStringAsFixed(3)} MB/s'),
+            _row('Download speed', _formatRate(downloadMBs)),
+            _row('Upload speed', _formatRate(uploadMBs)),
             const Divider(),
             _row('Session traffic', '${totalMB.toStringAsFixed(2)} MB'),
             _row("Service-monitored traffic",
                 "${_formatBytes(backgroundUsage["rxBytes"])} received, ${_formatBytes(backgroundUsage["txBytes"])} sent"),
             _row('Monitoring time', '${elapsedSec}s'),
-            _row('Seconds per MB',
-                secPerMB > 0 ? '${secPerMB.toStringAsFixed(1)}s' : '--'),
+            _row('Estimated time for 1 MB',
+                secPerMB > 0 ? '${secPerMB.toStringAsFixed(1)} seconds' : 'Waiting for data'),
             const SizedBox(height: 8),
             Text(
               trafficAvailable
@@ -757,6 +817,7 @@ class _HomeScreenState extends State<HomeScreen> {
       final tx = (result['txBytes'] as num?)?.toInt() ?? 0;
       final sampleTime = (result['lastSampleTime'] as num?)?.toInt() ?? 0;
 
+      if (!reportsLoaded) await _loadReports();
       final prefs = await SharedPreferences.getInstance();
       final hasBaseline = prefs.containsKey('reported_background_rx') &&
           prefs.containsKey('reported_background_tx') &&
@@ -809,6 +870,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _loadPerAppUsage() async {
+    if (!mounted || appUsageLoading) return;
     setState(() {
       appUsageLoading = true;
       appUsageError = null;
@@ -914,20 +976,15 @@ class _HomeScreenState extends State<HomeScreen> {
                         Text(app["appName"]?.toString() ?? "Unknown app",
                             style:
                                 const TextStyle(fontWeight: FontWeight.bold)),
-                        Text(app["packageName"]?.toString() ?? "",
-                            style: const TextStyle(
-                                color: Colors.grey, fontSize: 11)),
+                        if (app["sharedUid"] != true)
+                          Text(app["packageName"]?.toString() ?? "",
+                              style: const TextStyle(color: Colors.grey, fontSize: 11)),
                         const SizedBox(height: 5),
                         _row("Download", _formatBytes(app["rxBytes"])),
                         _row("Upload", _formatBytes(app["txBytes"])),
                         _row("Total", _formatBytes(app["totalBytes"])),
                         const SizedBox(height: 8),
-                        if (app["sharedUid"] == true)
-                          const Text(
-                            "Blocking unavailable for apps sharing this Android UID.",
-                            style: TextStyle(color: Colors.grey, fontSize: 11),
-                          )
-                        else
+                        if (app["sharedUid"] != true)
                           Align(
                             alignment: Alignment.centerRight,
                             child: OutlinedButton(
@@ -1137,6 +1194,103 @@ class _HomeScreenState extends State<HomeScreen> {
         ],
       ));
 
+  Future<void> _downloadDataReportsPdf() async {
+    final pdf = pw.Document();
+    final rows = dataReports.map((r) {
+      final start = DateTime.tryParse(r['startAt']?.toString() ?? '');
+      final duration = (r['durationSecs'] as num?)?.toInt() ?? 0;
+      final mb = (r['dataMB'] as num?)?.toDouble() ?? 0;
+      final cost = r['costNGN'] as num?;
+      return [
+        start == null ? 'Unavailable' : _stamp(start),
+        _duration(duration),
+        '${mb.toStringAsFixed(3)} MB',
+        cost == null ? 'N/A' : 'NGN ${cost.toStringAsFixed(2)}',
+        r['source'] == 'background' ? 'Background' : 'Live',
+      ];
+    }).toList();
+    pdf.addPage(pw.MultiPage(build: (context) => [
+      pw.Header(level: 0, text: 'DataWatchNG - Data Usage Report'),
+      pw.Paragraph(text: 'Generated: ${DateTime.now().toLocal()}'),
+      pw.TableHelper.fromTextArray(
+        headers: ['Date / Time', 'Duration', 'Data', 'Estimated cost', 'Source'],
+        data: rows.isEmpty ? [['No records', '-', '-', '-', '-']] : rows,
+        headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold),
+        cellStyle: const pw.TextStyle(fontSize: 8),
+      ),
+    ]));
+    await Printing.layoutPdf(
+      name: 'DataWatchNG_Data_Usage_Report',
+      onLayout: (format) async => pdf.save(),
+    );
+  }
+
+  Future<void> _downloadCallReportsPdf() async {
+    final pdf = pw.Document();
+    final rows = callReports.map((r) {
+      final start = DateTime.tryParse(r['startAt']?.toString() ?? '');
+      final duration = (r['durationSecs'] as num?)?.toInt() ?? 0;
+      final cost = r['costNGN'] as num?;
+      return [start == null ? 'Unavailable' : _stamp(start), _duration(duration), cost == null ? 'N/A' : 'NGN ${cost.toStringAsFixed(2)}'];
+    }).toList();
+    pdf.addPage(pw.MultiPage(build: (context) => [
+      pw.Header(level: 0, text: 'DataWatchNG - Call Usage Report'),
+      pw.Paragraph(text: 'Generated: ${DateTime.now().toLocal()}'),
+      pw.TableHelper.fromTextArray(
+        headers: ['Date / Time', 'Duration', 'Estimated cost'],
+        data: rows.isEmpty ? [['No records', '-', '-']] : rows,
+        headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold),
+      ),
+    ]));
+    await Printing.layoutPdf(
+      name: 'DataWatchNG_Call_Usage_Report',
+      onLayout: (format) async => pdf.save(),
+    );
+  }
+
+  Widget _dataUsageReportList() {
+    final rows = List<Map<String, dynamic>>.from(dataReports)
+      ..sort((a, b) => (DateTime.tryParse(b['startAt']?.toString() ?? '') ?? DateTime(1970))
+          .compareTo(DateTime.tryParse(a['startAt']?.toString() ?? '') ?? DateTime(1970)));
+    return _card(Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(children: [
+          const Expanded(child: Text('Data usage report', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17))),
+          IconButton(tooltip: 'Download data report PDF', onPressed: _downloadDataReportsPdf, icon: const Icon(Icons.picture_as_pdf, color: Color(0xFF16C7B5))),
+        ]),
+        const Text('Recorded mobile data sessions', style: TextStyle(color: Colors.grey, fontSize: 12)),
+        const SizedBox(height: 10),
+        if (rows.isEmpty)
+          const Text('No data usage sessions recorded yet.', style: TextStyle(color: Colors.grey))
+        else
+          ...rows.take(150).map((r) {
+            final start = DateTime.tryParse(r['startAt']?.toString() ?? '');
+            final end = DateTime.tryParse(r['endAt']?.toString() ?? '');
+            final seconds = (r['durationSecs'] as num?)?.toInt() ?? 0;
+            final mb = (r['dataMB'] as num?)?.toDouble() ?? 0;
+            final cost = r['costNGN'] as num?;
+            return Container(
+              margin: const EdgeInsets.only(bottom: 9),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(color: const Color(0xFF0B1625), borderRadius: BorderRadius.circular(12), border: Border.all(color: const Color(0xFF26364A))),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(start == null ? 'Timestamp unavailable' : _stamp(start), style: const TextStyle(fontWeight: FontWeight.bold)),
+                const SizedBox(height: 8),
+                Wrap(spacing: 16, runSpacing: 8, children: [
+                  Text('Data: ${mb.toStringAsFixed(3)} MB'),
+                  Text('Duration: ${_duration(seconds)}'),
+                  Text(cost == null ? 'Cost: tariff N/A' : 'Cost: ₦${cost.toStringAsFixed(2)}'),
+                ]),
+                const SizedBox(height: 5),
+                Text('Source: ${r['source'] == 'background' ? 'Background monitor' : 'Live monitor'}  •  End: ${end == null ? 'N/A' : _stamp(end)}', style: const TextStyle(color: Colors.grey, fontSize: 11)),
+              ]),
+            );
+          }),
+      ],
+    ));
+  }
+
   Widget _reports() {
     final now = DateTime.now();
 
@@ -1218,8 +1372,24 @@ class _HomeScreenState extends State<HomeScreen> {
     return Column(children: [
       summary('Today', false),
       summary('This month', true),
-      reportList('Data usage reports', dataReports, false),
-      reportList('Call reports', callReports, true),
+      _dataUsageReportList(),
+      _card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          const Expanded(child: Text('Call reports', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17))),
+          IconButton(tooltip: 'Download call report PDF', onPressed: _downloadCallReportsPdf, icon: const Icon(Icons.picture_as_pdf, color: Color(0xFF16C7B5))),
+        ]),
+        if (callReports.isEmpty) const Text('No reports recorded yet.', style: TextStyle(color: Colors.grey)),
+        ...callReports.take(100).map((r) {
+          final start = DateTime.tryParse(r['startAt']?.toString() ?? '');
+          final end = DateTime.tryParse(r['endAt']?.toString() ?? '');
+          final secs = (r['durationSecs'] as num?)?.toInt() ?? 0;
+          final cost = r['costNGN'] as num?;
+          return ListTile(contentPadding: EdgeInsets.zero,
+            title: Text(start == null ? 'Timestamp unavailable' : _stamp(start)),
+            subtitle: Text('Duration: ${_duration(secs)}\\nEnd: ${end == null ? 'Unavailable' : _stamp(end)}'),
+            trailing: Text(cost == null ? 'Tariff N/A' : '₦${cost.toStringAsFixed(2)}'));
+        }),
+      ])),
     ]);
   }
 
@@ -1236,7 +1406,12 @@ class _HomeScreenState extends State<HomeScreen> {
           const Text('How Much Is It Costing Me?',
               style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
           const SizedBox(height: 12),
-          const Text('Data consumed (MB)'),
+          const Text(
+          'How to use: enter the amount of mobile data used and the time it took. The calculator estimates speed, time per MB and cost using the tariff you entered in Settings.',
+          style: TextStyle(color: Colors.grey, fontSize: 12),
+        ),
+        const SizedBox(height: 10),
+        const Text('Data consumed (MB)'),
           TextField(
             controller: calcMb,
             keyboardType: TextInputType.number,
@@ -1300,12 +1475,32 @@ class _HomeScreenState extends State<HomeScreen> {
                   border: OutlineInputBorder(), hintText: 'e.g. 1000'),
             ),
             const SizedBox(height: 8),
-            const Text('Bundle Size (MB)'),
+            Row(
+              children: [
+                const Expanded(child: Text('Bundle Size')),
+                DropdownButton<String>(
+                  value: bundleSizeUnit,
+                  items: const [
+                    DropdownMenuItem(value: 'MB', child: Text('MB')),
+                    DropdownMenuItem(value: 'GB', child: Text('GB')),
+                  ],
+                  onChanged: (value) {
+                    if (value == null || value == bundleSizeUnit) return;
+                    final current = double.tryParse(sizeController.text) ?? 0;
+                    final mbValue = bundleSizeUnit == 'GB' ? current * 1024 : current;
+                    setState(() {
+                      bundleSizeUnit = value;
+                      sizeController.text = (value == 'GB' ? mbValue / 1024 : mbValue).toStringAsFixed(2);
+                    });
+                  },
+                ),
+              ],
+            ),
             TextField(
               controller: sizeController,
-              keyboardType: TextInputType.number,
-              decoration: const InputDecoration(
-                  border: OutlineInputBorder(), hintText: 'e.g. 2048'),
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              decoration: InputDecoration(
+                  border: const OutlineInputBorder(), hintText: bundleSizeUnit == 'GB' ? 'e.g. 2' : 'e.g. 2048'),
             ),
             const SizedBox(height: 8),
             const Text('Voice Tariff (₦ per second, if known)'),
