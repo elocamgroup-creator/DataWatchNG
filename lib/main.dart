@@ -49,6 +49,14 @@ class _HomeScreenState extends State<HomeScreen> {
   bool trafficAvailable = false;
   Map<String, dynamic> backgroundUsage = {};
   bool backgroundUsageLoading = false;
+  int backgroundBaselineRx = 0;
+  int backgroundBaselineTx = 0;
+  int smartAlertsBaselineRx = 0;
+  int smartAlertsBaselineTx = 0;
+  String balanceMode = 'Manual';
+  String airtimeBalanceDisplay = 'Not checked';
+  String dataBalanceDisplay = 'Not checked';
+  bool balanceLoading = false;
   List<Map<String, dynamic>> appUsage = [];
   bool appUsageLoading = false;
   String? appUsageError;
@@ -93,6 +101,7 @@ class _HomeScreenState extends State<HomeScreen> {
   double? _callRateAtStart;
 
   final airtimeController = TextEditingController();
+  final dataBalanceController = TextEditingController();
   final calcMb = TextEditingController(text: '1');
   final calcSec = TextEditingController(text: '4');
   final priceController = TextEditingController();
@@ -140,6 +149,8 @@ class _HomeScreenState extends State<HomeScreen> {
       sizeController.text = displaySize.toStringAsFixed(2);
       voiceController.text = voicePerSecond.toStringAsFixed(2);
       airtimeController.text = airtimeBalanceConfigured ? startingAirtimeBalance.toStringAsFixed(2) : '';
+      balanceMode = p.getString('balance_mode') ?? 'Manual';
+      dataBalanceController.text = (p.getDouble('manual_data_balance_mb') ?? 0).toStringAsFixed(2);
     });
     await _setBackgroundService(monitoring);
   }
@@ -165,6 +176,8 @@ class _HomeScreenState extends State<HomeScreen> {
     await p.setDouble('size', bundleSizeMB);
     await p.setString('bundle_size_unit', bundleSizeUnit);
     await p.setDouble('voice_per_second', voicePerSecond);
+    await p.setString('balance_mode', balanceMode);
+    await p.setDouble('manual_data_balance_mb', double.tryParse(dataBalanceController.text) ?? 0);
     if (updateAirtimeBaseline) {
       await p.setDouble('airtime_balance', startingAirtimeBalance);
       await p.setInt('airtime_balance_set_at', airtimeBalanceSetAt!.millisecondsSinceEpoch);
@@ -321,6 +334,7 @@ class _HomeScreenState extends State<HomeScreen> {
       await platform.invokeMethod(
         enabled ? "startForegroundService" : "stopForegroundService",
       );
+      if (enabled) await _loadBackgroundUsage();
     } catch (_) {}
   }
 
@@ -655,6 +669,7 @@ class _HomeScreenState extends State<HomeScreen> {
     sizeController.dispose();
     voiceController.dispose();
     airtimeController.dispose();
+    dataBalanceController.dispose();
     super.dispose();
   }
 
@@ -813,6 +828,18 @@ class _HomeScreenState extends State<HomeScreen> {
                     style: const TextStyle(color: Colors.grey, fontSize: 12)),
                 Text("Signal • $signalStatus",
                     style: const TextStyle(color: Colors.grey, fontSize: 12)),
+                const SizedBox(height: 8),
+                _row('Available airtime', balanceMode == 'Automatic' ? airtimeBalanceDisplay : (airtimeBalanceConfigured ? '₦${startingAirtimeBalance.toStringAsFixed(2)} (manual)' : 'Not entered')),
+                _row('Available data', balanceMode == 'Automatic' ? dataBalanceDisplay : (double.tryParse(dataBalanceController.text) != null && (double.tryParse(dataBalanceController.text) ?? 0) > 0 ? '${dataBalanceController.text} MB (manual)' : 'Not entered')),
+                if (balanceMode == 'Automatic')
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton.icon(
+                      onPressed: balanceLoading ? null : _refreshBalances,
+                      icon: const Icon(Icons.refresh),
+                      label: const Text('Refresh balances'),
+                    ),
+                  ),
                 const SizedBox(height: 12),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -961,7 +988,7 @@ class _HomeScreenState extends State<HomeScreen> {
             _row('Cost per MB', bundlePrice > 0 && bundleSizeMB > 0 ? '₦${costPerMB.toStringAsFixed(4)}' : 'Configure bundle price and size'),
             _row('Estimated session data cost', bundlePrice > 0 && bundleSizeMB > 0 ? '₦${totalCost.toStringAsFixed(2)}' : 'Unavailable — tariff not configured'),
             _row("Background total since monitoring started",
-                "${_formatBytes(backgroundUsage["rxBytes"])} received, ${_formatBytes(backgroundUsage["txBytes"])} sent"),
+                "${backgroundReceivedMB.toStringAsFixed(2)} MB received, ${backgroundSentMB.toStringAsFixed(2)} MB sent"),
             _row('Monitoring time', '${elapsedSec}s'),
             _row('Estimated time for 1 MB',
                 secPerMB > 0 ? '${secPerMB.toStringAsFixed(1)} seconds' : 'Waiting for data'),
@@ -991,6 +1018,20 @@ class _HomeScreenState extends State<HomeScreen> {
 
       if (!reportsLoaded) await _loadReports();
       final prefs = await SharedPreferences.getInstance();
+      if (!prefs.containsKey('background_display_base_rx') ||
+          !prefs.containsKey('background_display_base_tx')) {
+        await prefs.setInt('background_display_base_rx', rx);
+        await prefs.setInt('background_display_base_tx', tx);
+      }
+      if (!prefs.containsKey('smart_alerts_base_rx') ||
+          !prefs.containsKey('smart_alerts_base_tx')) {
+        await prefs.setInt('smart_alerts_base_rx', rx);
+        await prefs.setInt('smart_alerts_base_tx', tx);
+      }
+      backgroundBaselineRx = prefs.getInt('background_display_base_rx') ?? rx;
+      backgroundBaselineTx = prefs.getInt('background_display_base_tx') ?? tx;
+      smartAlertsBaselineRx = prefs.getInt('smart_alerts_base_rx') ?? rx;
+      smartAlertsBaselineTx = prefs.getInt('smart_alerts_base_tx') ?? tx;
       final hasBaseline = prefs.containsKey('reported_background_rx') &&
           prefs.containsKey('reported_background_tx') &&
           prefs.containsKey('reported_background_time');
@@ -1148,6 +1189,80 @@ class _HomeScreenState extends State<HomeScreen> {
     return "${(bytes / (1024 * 1024)).toStringAsFixed(2)} MB";
   }
 
+  double get backgroundReceivedMB {
+    final raw = (backgroundUsage['rxBytes'] as num?)?.toInt() ?? backgroundBaselineRx;
+    return ((raw - backgroundBaselineRx).clamp(0, 1 << 62)) / (1024 * 1024);
+  }
+
+  double get backgroundSentMB {
+    final raw = (backgroundUsage['txBytes'] as num?)?.toInt() ?? backgroundBaselineTx;
+    return ((raw - backgroundBaselineTx).clamp(0, 1 << 62)) / (1024 * 1024);
+  }
+
+  Future<void> _refreshSmartAlerts() async {
+    await _loadBackgroundUsage();
+    final rx = (backgroundUsage['rxBytes'] as num?)?.toInt() ?? 0;
+    final tx = (backgroundUsage['txBytes'] as num?)?.toInt() ?? 0;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt('smart_alerts_base_rx', rx);
+    await prefs.setInt('smart_alerts_base_tx', tx);
+    if (!mounted) return;
+    setState(() {
+      smartAlertsBaselineRx = rx;
+      smartAlertsBaselineTx = tx;
+    });
+  }
+
+  String _balanceAmount(String raw) {
+    final match = RegExp(r'(?:₦|NGN|N)\\s*([\\d,]+(?:\\.\\d{1,2})?)', caseSensitive: false).firstMatch(raw);
+    if (match == null) return raw.trim().isEmpty ? 'Unavailable' : raw.trim();
+    return '₦${match.group(1)}';
+  }
+
+  String _balanceData(String raw) {
+    final match = RegExp(r'([\\d,.]+)\\s*(GB|MB|KB)', caseSensitive: false).firstMatch(raw);
+    if (match == null) return raw.trim().isEmpty ? 'Unavailable' : raw.trim();
+    return '${match.group(1)} ${match.group(2)!.toUpperCase()}';
+  }
+
+  Future<void> _refreshBalances() async {
+    if (balanceLoading) return;
+    setState(() => balanceLoading = true);
+    try {
+      final permission = await platform.invokeMethod<bool>('requestBalancePermission');
+      if (permission != true) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Allow phone permission, then tap Refresh balances again.')),
+          );
+        }
+        return;
+      }
+      final result = await platform.invokeMapMethod<dynamic, dynamic>('checkBalances');
+      if (!mounted) return;
+      final airtime = result?['airtime']?.toString() ?? '';
+      final data = result?['data']?.toString() ?? '';
+      setState(() {
+        airtimeBalanceDisplay = _balanceAmount(airtime);
+        dataBalanceDisplay = _balanceData(data);
+      });
+    } on PlatformException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(e.message ?? 'Automatic balance check failed.')),
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not retrieve balances from the network.')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => balanceLoading = false);
+    }
+  }
+
   Widget _apps() => _card(
         Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1260,17 +1375,7 @@ class _HomeScreenState extends State<HomeScreen> {
           _row('Estimated airtime used', airtimeBalanceConfigured ? '₦${_airtimeUsedSinceBalance.toStringAsFixed(2)}' : 'Unavailable'),
           _row('Estimated remaining balance', airtimeBalanceConfigured && voicePerSecond > 0 ? '₦${_estimatedAirtimeRemaining.toStringAsFixed(2)}' : 'Enter balance and tariff in Settings'),
           const SizedBox(height: 10),
-          const Text(
-            'Recommendation: enter your current airtime balance and voice tariff in Settings. DataWatch will compare estimated call charges with that starting balance and show the estimated remaining amount.',
-            textAlign: TextAlign.center,
-            style: TextStyle(color: Color(0xFF16C7B5), fontSize: 12, fontWeight: FontWeight.w600),
-          ),
-          const SizedBox(height: 8),
-          const Text(
-            'Incoming call timing starts when the call is answered. Android does not expose a reliable outgoing-answer event to ordinary apps, so outgoing calls are classified but their duration and charge remain unverified.',
-            textAlign: TextAlign.center,
-            style: TextStyle(color: Colors.grey, fontSize: 12),
-          ),
+
           if (callReports.isNotEmpty) ...[
             const Divider(height: 24),
             const Align(alignment: Alignment.centerLeft, child: Text('Recent calls', style: TextStyle(fontWeight: FontWeight.bold))),
@@ -1292,15 +1397,10 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Widget _smartAlerts() {
-    final now = DateTime.now();
-    final monthReports = dataReports.where((report) {
-      final date = DateTime.tryParse(report['startAt']?.toString() ?? '');
-      return date != null && date.year == now.year && date.month == now.month;
-    }).toList();
-    final recordedMB = monthReports.fold<double>(
-      0,
-      (sum, report) => sum + ((report['dataMB'] as num?)?.toDouble() ?? 0),
-    );
+    final currentRx = (backgroundUsage['rxBytes'] as num?)?.toInt() ?? smartAlertsBaselineRx;
+    final currentTx = (backgroundUsage['txBytes'] as num?)?.toInt() ?? smartAlertsBaselineTx;
+    final recordedMB = (((currentRx - smartAlertsBaselineRx).clamp(0, 1 << 62)) +
+        ((currentTx - smartAlertsBaselineTx).clamp(0, 1 << 62))) / (1024 * 1024);
     final usagePercent = bundleConfigured && bundleSizeMB > 0
         ? (recordedMB / bundleSizeMB) * 100
         : 0.0;
@@ -1312,8 +1412,15 @@ class _HomeScreenState extends State<HomeScreen> {
       _card(Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('SMART DATA ALERTS',
-              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
+          Row(children: [
+            const Expanded(child: Text('SMART DATA ALERTS',
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18))),
+            TextButton.icon(
+              onPressed: _refreshSmartAlerts,
+              icon: const Icon(Icons.refresh),
+              label: const Text('Reset'),
+            ),
+          ]),
           const SizedBox(height: 8),
           if (!bundleConfigured)
             const Text(
@@ -1322,7 +1429,7 @@ class _HomeScreenState extends State<HomeScreen> {
             )
           else ...[
             Text('Configured bundle: ${bundleSizeMB.toStringAsFixed(0)} MB'),
-            Text('Recorded usage this month: ${recordedMB.toStringAsFixed(2)} MB'),
+            Text('Usage since last reset: ${recordedMB.toStringAsFixed(2)} MB'),
             const SizedBox(height: 10),
             LinearProgressIndicator(
               value: (usagePercent / 100).clamp(0.0, 1.0).toDouble(),
@@ -1360,7 +1467,7 @@ class _HomeScreenState extends State<HomeScreen> {
           ],
           const SizedBox(height: 8),
           const Text(
-            'Alerts use DataWatch background-monitor reports recorded on this device. They may not include usage from periods when monitoring was off or Android counters were unavailable; compare with your mobile operator balance.',
+            'Usage is measured from Android mobile traffic counters since the last reset. It may miss periods when monitoring was stopped or Android counters were unavailable; compare with your network balance.',
             style: TextStyle(color: Colors.grey, fontSize: 12),
           ),
         ],
@@ -1715,12 +1822,44 @@ class _HomeScreenState extends State<HomeScreen> {
                   border: const OutlineInputBorder(), hintText: bundleSizeUnit == 'GB' ? 'e.g. 2' : 'e.g. 2048'),
             ),
             const SizedBox(height: 8),
-            const Text('Current Airtime Balance (₦)'),
-            TextField(
-              controller: airtimeController,
-              keyboardType: const TextInputType.numberWithOptions(decimal: true),
-              decoration: const InputDecoration(border: OutlineInputBorder(), hintText: 'Enter current balance'),
+            const Text('Balance source'),
+            DropdownButton<String>(
+              value: balanceMode,
+              isExpanded: true,
+              items: const [
+                DropdownMenuItem(value: 'Manual', child: Text('Manual entry')),
+                DropdownMenuItem(value: 'Automatic', child: Text('Automatic network check')),
+              ],
+              onChanged: (value) => setState(() => balanceMode = value ?? 'Manual'),
             ),
+            if (balanceMode == 'Automatic') ...[
+              ElevatedButton.icon(
+                onPressed: balanceLoading ? null : _refreshBalances,
+                icon: const Icon(Icons.refresh),
+                label: Text(balanceLoading ? 'Checking network...' : 'Refresh airtime and data balance'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF16C7B5),
+                  foregroundColor: Colors.black,
+                  minimumSize: const Size(double.infinity, 44),
+                ),
+              ),
+              _row('Detected airtime', airtimeBalanceDisplay),
+              _row('Detected data balance', dataBalanceDisplay),
+            ] else ...[
+              const Text('Current Airtime Balance (₦)'),
+              TextField(
+                controller: airtimeController,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                decoration: const InputDecoration(border: OutlineInputBorder(), hintText: 'Enter current balance'),
+              ),
+              const SizedBox(height: 8),
+              const Text('Remaining Data Balance (MB)'),
+              TextField(
+                controller: dataBalanceController,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                decoration: const InputDecoration(border: OutlineInputBorder(), hintText: 'Enter remaining data balance'),
+              ),
+            ],
             const SizedBox(height: 8),
             const Text('Voice Tariff (₦ per second, if known)'),
             TextField(
