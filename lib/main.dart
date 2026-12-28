@@ -124,6 +124,7 @@ class _HomeScreenState extends State<HomeScreen> {
     _loadPerAppUsage();
     _loadBackgroundUsage();
     _loadBlockedApps();
+    if (balanceMode == 'Automatic') _refreshBalances();
   }
 
   Future<void> _loadSettings() async {
@@ -1214,13 +1215,13 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   String _balanceAmount(String raw) {
-    final match = RegExp(r'(?:₦|NGN|N)\\s*([\\d,]+(?:\\.\\d{1,2})?)', caseSensitive: false).firstMatch(raw);
+    final match = RegExp(r'(?:₦|NGN|N)\s*([\d,]+(?:\\.\d{1,2})?)', caseSensitive: false).firstMatch(raw);
     if (match == null) return raw.trim().isEmpty ? 'Unavailable' : raw.trim();
     return '₦${match.group(1)}';
   }
 
   String _balanceData(String raw) {
-    final match = RegExp(r'([\\d,.]+)\\s*(GB|MB|KB)', caseSensitive: false).firstMatch(raw);
+    final match = RegExp(r'([\d,.]+)\s*(GB|MB|KB)', caseSensitive: false).firstMatch(raw);
     if (match == null) return raw.trim().isEmpty ? 'Unavailable' : raw.trim();
     return '${match.group(1)} ${match.group(2)!.toUpperCase()}';
   }
@@ -1830,7 +1831,13 @@ class _HomeScreenState extends State<HomeScreen> {
                 DropdownMenuItem(value: 'Manual', child: Text('Manual entry')),
                 DropdownMenuItem(value: 'Automatic', child: Text('Automatic network check')),
               ],
-              onChanged: (value) => setState(() => balanceMode = value ?? 'Manual'),
+              onChanged: (value) async {
+                final selected = value ?? 'Manual';
+                setState(() => balanceMode = selected);
+                final prefs = await SharedPreferences.getInstance();
+                await prefs.setString('balance_mode', selected);
+                if (selected == 'Automatic') await _refreshBalances();
+              },
             ),
             if (balanceMode == 'Automatic') ...[
               ElevatedButton.icon(
