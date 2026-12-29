@@ -1450,22 +1450,32 @@ class _HomeScreenState extends State<HomeScreen> {
     });
   }
 
+  double? _parseAirtimeNaira(String raw) {
+    // Prefer the main/airtime balance so loan, bonus and talktime amounts
+    // are never mistaken for the customer's spendable airtime.
+    final labelled = RegExp(
+      r'(?:main\s+(?:airtime\s+)?bal(?:ance)?|airtime\s+bal(?:ance)?|available\s+bal(?:ance)?|account\s+bal(?:ance)?|current\s+bal(?:ance)?|balance)\s*(?:is|:|=|-)?\s*(?:₦|NGN|N)?\s*([\d,]+(?:\.\d{1,2})?)',
+      caseSensitive: false,
+    ).firstMatch(raw);
+    final currency = RegExp(
+      r'(?:₦|NGN|N)\s*([\d,]+(?:\.\d{1,2})?)',
+      caseSensitive: false,
+    ).firstMatch(raw);
+    final match = labelled ?? currency;
+    if (match == null) return null;
+    return double.tryParse(match.group(1)!.replaceAll(',', ''));
+  }
+
   String _balanceAmount(String raw) {
-    final match = RegExp(r'(?:₦|NGN|N)\s*([\d,]+(?:\.\d{1,2})?)', caseSensitive: false).firstMatch(raw);
-    if (match == null) return raw.trim().isEmpty ? 'Unavailable' : raw.trim();
-    return '₦${match.group(1)}';
+    final amount = _parseAirtimeNaira(raw);
+    if (amount != null) return '₦${amount.toStringAsFixed(2)}';
+    return raw.trim().isEmpty ? 'Unavailable' : raw.trim();
   }
 
   String _balanceData(String raw) {
     final match = RegExp(r'([\d,.]+)\s*(GB|MB|KB)', caseSensitive: false).firstMatch(raw);
     if (match == null) return raw.trim().isEmpty ? 'Unavailable' : raw.trim();
     return '${match.group(1)} ${match.group(2)!.toUpperCase()}';
-  }
-
-  double? _parseAirtimeNaira(String raw) {
-    final match = RegExp(r'(?:₦|NGN|N)\s*([\d,]+(?:\.\d{1,2})?)', caseSensitive: false).firstMatch(raw);
-    if (match == null) return null;
-    return double.tryParse(match.group(1)!.replaceAll(',', ''));
   }
 
   double? _parseDataMB(String raw) {
@@ -1482,11 +1492,11 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _applyCarrierTariffs(String raw, SharedPreferences prefs) async {
     final callMatch = RegExp(
-      r'(?:calls?|voice(?:\s+call)?(?:\s+rate)?)[^\d]{0,35}(\d+(?:\.\d+)?)\s*k(?:obo)?\s*/?\s*(?:sec|second)',
+      r'(?:calls?|voice(?:\s+call)?(?:\s+rate)?|call\s+tariff)[^\d]{0,45}(\d+(?:\.\d+)?)\s*k(?:obo)?\s*/?\s*(?:sec|second)',
       caseSensitive: false,
     ).firstMatch(raw);
     final dataMatch = RegExp(
-      r'(?:PAYG\s+)?data\s*@?\s*(?:₦|NGN|N)\s*([\d,]+(?:\.\d+)?)',
+      r'(?:(?:PAYG|local)\s+)?data(?:\s+rate)?\s*@?\s*(?:₦|NGN|N)\s*([\d,]+(?:\.\d+)?)',
       caseSensitive: false,
     ).firstMatch(raw);
     final dailyAfterLabel = RegExp(
@@ -2167,7 +2177,7 @@ class _HomeScreenState extends State<HomeScreen> {
               ElevatedButton.icon(
                 onPressed: balanceLoading ? null : _checkAirtimeBalance,
                 icon: const Icon(Icons.account_balance_wallet_outlined),
-                label: const Text('Check airtime balance • *310#'),
+                label: const Text('Check airtime balance'),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: const Color(0xFF16C7B5),
                   foregroundColor: Colors.black,
