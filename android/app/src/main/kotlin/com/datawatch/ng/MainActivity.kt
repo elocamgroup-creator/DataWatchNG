@@ -378,8 +378,7 @@ class MainActivity : FlutterActivity() {
             @Suppress("DEPRECATION")
             telephonyManager?.listen(
                 phoneListener,
-                PhoneStateListener.LISTEN_CALL_STATE or
-                    PhoneStateListener.LISTEN_SIGNAL_STRENGTHS
+                PhoneStateListener.LISTEN_CALL_STATE
             )
         } catch (_: Exception) {
             callEvents?.success(mapOf("state" to "UNAVAILABLE"))
@@ -570,6 +569,21 @@ class MainActivity : FlutterActivity() {
             info["simOperator"] =
                 manager.simOperatorName?.takeIf { it.isNotBlank() }
                     ?: "Unknown"
+
+            // Read signal level on demand instead of registering the Android 10
+            // PhoneStateListener signal callback, which crashed on some Samsung devices.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                val level = manager.signalStrength?.level
+                if (level != null) {
+                    info["signal"] = when (level) {
+                        4 -> "Excellent"
+                        3 -> "Good"
+                        2 -> "Fair"
+                        1 -> "Weak"
+                        else -> "Very weak"
+                    }
+                }
+            }
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP_MR1) {
                 val subscriptions =
