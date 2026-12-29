@@ -2184,13 +2184,18 @@ class _HomeScreenState extends State<HomeScreen> {
                   minimumSize: const Size(double.infinity, 44),
                 ),
               ),
-              _row('Detected airtime', airtimeBalanceDisplay),
+              _row('Current airtime balance', airtimeBalanceDisplay),
               ElevatedButton.icon(
                 onPressed: balanceLoading ? null : _checkDataBalance,
                 icon: const Icon(Icons.data_usage),
                 label: const Text('Check data balance'),
               ),
-              _row('Detected data balance', dataBalanceDisplay),
+              _row('Remaining data balance', dataBalanceDisplay),
+              const SizedBox(height: 8),
+              const Text(
+                'Live values above are also used by the tariff and usage calculations. Detected network rates appear in the fields below.',
+                style: TextStyle(color: Colors.grey, fontSize: 12),
+              ),
             ] else ...[
               const Text('Current Airtime Balance (₦)'),
               TextField(
@@ -2206,6 +2211,16 @@ class _HomeScreenState extends State<HomeScreen> {
                 decoration: const InputDecoration(border: OutlineInputBorder(), hintText: 'Enter remaining data balance'),
               ),
             ],
+            const SizedBox(height: 8),
+            const Divider(height: 24),
+            Text('Detected tariff settings for $network',
+                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+            _row('Current call rate', voiceController.text.trim().isEmpty
+                ? 'Not detected — select or enter a tariff'
+                : '${voiceController.text} kobo/sec'),
+            _row('Current PAYG data rate', paygDataRateController.text.trim().isEmpty
+                ? 'Not detected — select or enter a tariff'
+                : '₦${paygDataRateController.text}/MB'),
             const SizedBox(height: 8),
             Text('Call tariffs for $network (kobo/second)'),
             DropdownButton<double>(
