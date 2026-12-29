@@ -18,7 +18,7 @@ jobs:
           channel: 'stable'
       - run: flutter pub get
       - run: flutter analyze
-      - name: Build configured APK
+      - name: Build smaller architecture-specific APKs
         env:
           DATAWATCH_ENABLE_ADS: ${{ vars.DATAWATCH_ENABLE_ADS }}
           ADMOB_APP_ID: ${{ secrets.ADMOB_APP_ID }}
@@ -30,7 +30,7 @@ jobs:
           PURCHASE_VERIFY_URL: ${{ secrets.PURCHASE_VERIFY_URL }}
           ORG_GRADLE_PROJECT_ADMOB_APP_ID: ${{ secrets.ADMOB_APP_ID || 'ca-app-pub-3940256099942544~3347511713' }}
         run: |
-          flutter build apk --release \
+          flutter build apk --release --split-per-abi \
             --dart-define=ENABLE_ADS="${DATAWATCH_ENABLE_ADS:-false}" \
             --dart-define=ADMOB_APP_ID="${ADMOB_APP_ID:-}" \
             --dart-define=ADMOB_BANNER_ID="${ADMOB_BANNER_ID:-}" \
@@ -41,5 +41,6 @@ jobs:
             --dart-define=PURCHASE_VERIFY_URL="${PURCHASE_VERIFY_URL:-}"
       - uses: actions/upload-artifact@v4
         with:
-          name: datawatch-apk
-          path: build/app/outputs/flutter-apk/app-release.apk
+          name: datawatch-apks-1.1.2
+          path: build/app/outputs/flutter-apk/*.apk
+          if-no-files-found: error
