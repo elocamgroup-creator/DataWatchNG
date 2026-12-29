@@ -1451,25 +1451,29 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   double? _parseAirtimeNaira(String raw) {
-    // Prefer the main/airtime balance so loan, bonus and talktime amounts
-    // are never mistaken for the customer's spendable airtime.
+    // Prioritise spendable/main airtime. Never mistake loan, bonus,
+    // promotional or talktime balances for the main account balance.
     final labelled = RegExp(
-      r'(?:main\s+(?:airtime\s+)?bal(?:ance)?|airtime\s+bal(?:ance)?|available\s+bal(?:ance)?|account\s+bal(?:ance)?|current\s+bal(?:ance)?|balance)\s*(?:is|:|=|-)?\s*(?:₦|NGN|N)?\s*([\d,]+(?:\.\d{1,2})?)',
+      r'(?:main\s+(?:(?:airtime|account)\s+)?bal(?:ance)?|airtime\s+bal(?:ance)?|account\s+bal(?:ance)?|available\s+bal(?:ance)?|current\s+bal(?:ance)?|your\s+bal(?:ance)?|balance)\s*(?:is|:|=|-)?\s*(?:₦|NGN|N)?\s*([\d,]+(?:\.\d{1,2})?)',
       caseSensitive: false,
     ).firstMatch(raw);
-    final currency = RegExp(
+    if (labelled != null) {
+      return double.tryParse(labelled.group(1)!.replaceAll(',', ''));
+    }
+
+    // Some operators return only a currency amount without a label.
+    // Accept that fallback only when there is exactly one amount.
+    final amounts = RegExp(
       r'(?:₦|NGN|N)\s*([\d,]+(?:\.\d{1,2})?)',
       caseSensitive: false,
-    ).firstMatch(raw);
-    final match = labelled ?? currency;
-    if (match == null) return null;
-    return double.tryParse(match.group(1)!.replaceAll(',', ''));
+    ).allMatches(raw).toList();
+    if (amounts.length != 1) return null;
+    return double.tryParse(amounts.single.group(1)!.replaceAll(',', ''));
   }
 
   String _balanceAmount(String raw) {
     final amount = _parseAirtimeNaira(raw);
-    if (amount != null) return '₦${amount.toStringAsFixed(2)}';
-    return raw.trim().isEmpty ? 'Unavailable' : raw.trim();
+    return amount == null ? 'Balance not returned' : '₦${amount.toStringAsFixed(2)}';
   }
 
   String _balanceData(String raw) {
@@ -1552,8 +1556,8 @@ class _HomeScreenState extends State<HomeScreen> {
     try {
       if (!await _ensureBalancePermission()) return;
       final raw = await platform.invokeMethod<String>('checkAirtimeBalance') ?? '';
-      final display = _balanceAmount(raw);
       final amount = _parseAirtimeNaira(raw);
+      final display = _balanceAmount(raw);
       final prefs = await SharedPreferences.getInstance();
       await _applyCarrierTariffs(raw, prefs);
       await prefs.setString('automatic_airtime_display', display);
@@ -1567,6 +1571,11 @@ class _HomeScreenState extends State<HomeScreen> {
         airtimeBalanceDisplay = display;
         if (amount != null) { startingAirtimeBalance = amount; airtimeBalanceConfigured = true; airtimeBalanceSetAt = DateTime.now(); airtimeController.text = amount.toStringAsFixed(2); }
       });
+      if (amount == null && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('The network replied, but its main airtime balance could not be identified. Please retry.')),
+        );
+      }
     } on PlatformException catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message ?? 'Could not retrieve airtime balance.')));
     } finally { if (mounted) setState(() => balanceLoading = false); }
@@ -2100,70 +2109,139 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _settings() => _card(
-        Column(
+  Widget _settings() {
+    Widget section(String title, IconData icon, List<Widget> children) {
+      return Container(
+        width: double.infinity,
+        margin: const EdgeInsets.only(bottom: 14),
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: const Color(0xFF111C2D),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: const Color(0xFF26364B)),
+        ),
+        child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('Network Settings',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
-            const SizedBox(height: 12),
+            Row(children: [
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF16C7B5).withOpacity(0.12),
+                  borderRadius: BorderRadius.circular(9),
+                ),
+                child: Icon(icon, color: const Color(0xFF16C7B5), size: 19),
+              ),
+              const SizedBox(width: 10),
+              Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+            ]),
+            const SizedBox(height: 14),
+            ...children,
+          ],
+        ),
+      );
+    }
+
+    InputDecoration fieldDecoration(String label, String hint) => InputDecoration(
+      labelText: label,
+      hintText: hint,
+      filled: true,
+      fillColor: const Color(0xFF0B1422),
+      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(10),
+        borderSide: const BorderSide(color: Color(0xFF34465D)),
+      ),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 13),
+    );
+
+    Widget balanceTile(String label, String value, IconData icon) => Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      margin: const EdgeInsets.only(bottom: 8),
+      decoration: BoxDecoration(
+        color: const Color(0xFF0B1422),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Row(children: [
+        Icon(icon, color: const Color(0xFF16C7B5), size: 20),
+        const SizedBox(width: 10),
+        Expanded(child: Text(label, style: const TextStyle(color: Colors.white70))),
+        const SizedBox(width: 8),
+        Flexible(child: Text(value, textAlign: TextAlign.end,
+          style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.white))),
+      ]),
+    );
+
+    return _card(
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('Settings', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 21)),
+          const SizedBox(height: 4),
+          const Text('Manage your network, balances and charging rates.',
+            style: TextStyle(color: Colors.white60, fontSize: 12)),
+          const SizedBox(height: 16),
+
+          section('Network & SIM', Icons.sim_card_outlined, [
             _row('Detected network', network),
             _row('Signal strength', signalStatus),
             _row('Active SIMs', simCount.toString()),
-            _row('Data SIM', dataSim),
-            ElevatedButton(
+            _row('Default data SIM', dataSim),
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
               onPressed: _refreshNetwork,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF16C7B5),
-                foregroundColor: Colors.black,
+              icon: const Icon(Icons.refresh),
+              label: const Text('Refresh network detection'),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: const Color(0xFF16C7B5),
                 minimumSize: const Size(double.infinity, 44),
+                side: const BorderSide(color: Color(0xFF16C7B5)),
               ),
-              child: const Text('Refresh Network Detection'),
             ),
-            const SizedBox(height: 16),
-            const Text('Bundle Price (₦)'),
+          ]),
+
+          section('Bundle settings', Icons.data_usage_outlined, [
             TextField(
               controller: priceController,
-              keyboardType: TextInputType.number,
-              decoration: const InputDecoration(
-                  border: OutlineInputBorder(), hintText: 'e.g. 1000'),
-            ),
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                const Expanded(child: Text('Bundle Size')),
-                DropdownButton<String>(
-                  value: bundleSizeUnit,
-                  items: const [
-                    DropdownMenuItem(value: 'MB', child: Text('MB')),
-                    DropdownMenuItem(value: 'GB', child: Text('GB')),
-                  ],
-                  onChanged: (value) {
-                    if (value == null || value == bundleSizeUnit) return;
-                    final current = double.tryParse(sizeController.text) ?? 0;
-                    final mbValue = bundleSizeUnit == 'GB' ? current * 1024 : current;
-                    setState(() {
-                      bundleSizeUnit = value;
-                      sizeController.text = (value == 'GB' ? mbValue / 1024 : mbValue).toStringAsFixed(2);
-                    });
-                  },
-                ),
-              ],
-            ),
-            TextField(
-              controller: sizeController,
               keyboardType: const TextInputType.numberWithOptions(decimal: true),
-              decoration: InputDecoration(
-                  border: const OutlineInputBorder(), hintText: bundleSizeUnit == 'GB' ? 'e.g. 2' : 'e.g. 2048'),
+              decoration: fieldDecoration('Bundle price (₦)', 'e.g. 1000'),
             ),
-            const SizedBox(height: 8),
-            const Text('Balance source'),
-            DropdownButton<String>(
+            const SizedBox(height: 10),
+            Row(children: [
+              Expanded(child: TextField(
+                controller: sizeController,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                decoration: fieldDecoration('Bundle size', bundleSizeUnit == 'GB' ? 'e.g. 2' : 'e.g. 2048'),
+              )),
+              const SizedBox(width: 10),
+              SizedBox(width: 100, child: DropdownButtonFormField<String>(
+                value: bundleSizeUnit,
+                isExpanded: true,
+                decoration: fieldDecoration('Unit', ''),
+                items: const [
+                  DropdownMenuItem(value: 'MB', child: Text('MB')),
+                  DropdownMenuItem(value: 'GB', child: Text('GB')),
+                ],
+                onChanged: (value) {
+                  if (value == null || value == bundleSizeUnit) return;
+                  final current = double.tryParse(sizeController.text) ?? 0;
+                  final mbValue = bundleSizeUnit == 'GB' ? current * 1024 : current;
+                  setState(() {
+                    bundleSizeUnit = value;
+                    sizeController.text = (value == 'GB' ? mbValue / 1024 : mbValue).toStringAsFixed(2);
+                  });
+                },
+              )),
+            ]),
+            const SizedBox(height: 10),
+            DropdownButtonFormField<String>(
               value: balanceMode,
               isExpanded: true,
+              decoration: fieldDecoration('Balance calculation source', ''),
               items: const [
-                DropdownMenuItem(value: 'Manual', child: Text('Manual entry')),
-                DropdownMenuItem(value: 'Automatic', child: Text('Automatic network check')),
+                DropdownMenuItem(value: 'Manual', child: Text('Manual values')),
+                DropdownMenuItem(value: 'Automatic', child: Text('Automatic network values')),
               ],
               onChanged: (value) async {
                 final selected = value ?? 'Manual';
@@ -2173,138 +2251,137 @@ class _HomeScreenState extends State<HomeScreen> {
                 if (selected == 'Automatic') await _refreshBalances();
               },
             ),
-            if (balanceMode == 'Automatic') ...[
-              ElevatedButton.icon(
-                onPressed: balanceLoading ? null : _checkAirtimeBalance,
-                icon: const Icon(Icons.account_balance_wallet_outlined),
-                label: const Text('Check airtime balance'),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFF16C7B5),
-                  foregroundColor: Colors.black,
-                  minimumSize: const Size(double.infinity, 44),
-                ),
-              ),
-              _row('Current airtime balance', airtimeBalanceDisplay),
-              ElevatedButton.icon(
-                onPressed: balanceLoading ? null : _checkDataBalance,
-                icon: const Icon(Icons.data_usage),
-                label: const Text('Check data balance'),
-              ),
-              _row('Remaining data balance', dataBalanceDisplay),
-              const SizedBox(height: 8),
-              const Text(
-                'Live values above are also used by the tariff and usage calculations. Detected network rates appear in the fields below.',
-                style: TextStyle(color: Colors.grey, fontSize: 12),
-              ),
-            ] else ...[
-              const Text('Current Airtime Balance (₦)'),
+            if (balanceMode == 'Manual') ...[
+              const SizedBox(height: 12),
               TextField(
                 controller: airtimeController,
                 keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                decoration: const InputDecoration(border: OutlineInputBorder(), hintText: 'Enter current balance'),
+                decoration: fieldDecoration('Starting airtime balance (₦)', 'Enter your current airtime'),
               ),
-              const SizedBox(height: 8),
-              const Text('Remaining Data Balance (MB)'),
+              const SizedBox(height: 10),
               TextField(
                 controller: dataBalanceController,
                 keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                decoration: const InputDecoration(border: OutlineInputBorder(), hintText: 'Enter remaining data balance'),
+                decoration: fieldDecoration('Remaining data (MB)', 'Enter remaining data in MB'),
               ),
             ],
+          ]),
+
+          section('Live network balances', Icons.account_balance_wallet_outlined, [
+            const Text('Request your current balances directly from your mobile operator. The app displays a value only when it can identify the returned amount.',
+              style: TextStyle(color: Colors.white60, fontSize: 12)),
+            const SizedBox(height: 12),
+            balanceTile('Airtime balance', airtimeBalanceDisplay, Icons.phone_android),
+            balanceTile('Data balance', dataBalanceDisplay, Icons.wifi),
+            if (balanceLoading)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 8),
+                child: Row(children: [
+                  SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)),
+                  SizedBox(width: 10),
+                  Text('Contacting your network…', style: TextStyle(color: Colors.white70)),
+                ]),
+              ),
+            Row(children: [
+              Expanded(child: ElevatedButton.icon(
+                onPressed: balanceLoading ? null : _checkAirtimeBalance,
+                icon: const Icon(Icons.phone_in_talk_outlined, size: 18),
+                label: const Text('Check airtime'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF16C7B5),
+                  foregroundColor: Colors.black,
+                  minimumSize: const Size(0, 44),
+                ),
+              )),
+              const SizedBox(width: 10),
+              Expanded(child: OutlinedButton.icon(
+                onPressed: balanceLoading ? null : _checkDataBalance,
+                icon: const Icon(Icons.data_usage, size: 18),
+                label: const Text('Check data'),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: const Color(0xFF16C7B5),
+                  minimumSize: const Size(0, 44),
+                  side: const BorderSide(color: Color(0xFF16C7B5)),
+                ),
+              )),
+            ]),
             const SizedBox(height: 8),
-            const Divider(height: 24),
-            Text('Detected tariff settings for $network',
-                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            _row('Latest airtime balance', airtimeBalanceDisplay == 'Not checked'
-                ? (airtimeBalanceConfigured ? '₦${startingAirtimeBalance.toStringAsFixed(2)}' : 'Not checked')
-                : airtimeBalanceDisplay),
-            _row('Latest data balance', dataBalanceDisplay == 'Not checked'
-                ? (dataBalanceController.text.trim().isEmpty ? 'Not checked' : '${dataBalanceController.text} MB')
-                : dataBalanceDisplay),
-            _row('Current call rate', voiceController.text.trim().isEmpty
-                ? 'Not detected — select or enter a tariff'
-                : '${voiceController.text} kobo/sec'),
-            _row('Current PAYG data rate', paygDataRateController.text.trim().isEmpty
-                ? 'Not detected — select or enter a tariff'
-                : '₦${paygDataRateController.text}/MB'),
+            Text('Last detected network: $network. Airtime checks use the default voice SIM; data checks use the default data SIM.',
+              style: const TextStyle(color: Colors.white54, fontSize: 11)),
+          ]),
+
+          section('Call tariff', Icons.call_outlined, [
+            Text('Detected or selected rate for $network (kobo per second).',
+              style: const TextStyle(color: Colors.white60, fontSize: 12)),
             const SizedBox(height: 8),
-            Text('Call tariffs for $network (kobo/second)'),
-            DropdownButton<double>(
+            DropdownButtonFormField<double>(
               value: const [11, 12, 15, 18, 20, 22, 25, 30, 33, 35, 40, 45, 50, 60, 75, 100, 150, 200, 300]
-                      .contains(double.tryParse(voiceController.text))
-                  ? double.tryParse(voiceController.text)
-                  : null,
+                  .contains(double.tryParse(voiceController.text))
+                  ? double.tryParse(voiceController.text) : null,
               isExpanded: true,
-              hint: const Text('Choose a call tariff'),
+              decoration: fieldDecoration('Common call rates', 'Select a rate'),
               items: const [11, 12, 15, 18, 20, 22, 25, 30, 33, 35, 40, 45, 50, 60, 75, 100, 150, 200, 300]
-                  .map((rate) => DropdownMenuItem<double>(
-                        value: rate.toDouble(),
-                        child: Text('$rate kobo/sec'),
-                      )).toList(),
-              onChanged: (value) {
-                if (value != null) setState(() => voiceController.text = value.toStringAsFixed(2));
-              },
+                  .map((rate) => DropdownMenuItem<double>(value: rate.toDouble(), child: Text('$rate kobo/sec'))).toList(),
+              onChanged: (value) { if (value != null) setState(() => voiceController.text = value.toStringAsFixed(2)); },
             ),
+            const SizedBox(height: 10),
             TextField(
               controller: voiceController,
               keyboardType: const TextInputType.numberWithOptions(decimal: true),
-              decoration: const InputDecoration(
-                border: OutlineInputBorder(),
-                labelText: 'Your actual voice tariff (kobo/sec)',
-                hintText: 'Enter the rate shown by your network',
-              ),
+              decoration: fieldDecoration('Custom call rate (kobo/sec)', 'Enter the rate from your operator'),
             ),
-            const SizedBox(height: 12),
-            Text('PAYG data tariffs for $network (₦/MB)'),
-            DropdownButton<double>(
+          ]),
+
+          section('PAYG data tariff', Icons.price_change_outlined, [
+            Text('Out-of-bundle rate for $network (₦ per MB).',
+              style: const TextStyle(color: Colors.white60, fontSize: 12)),
+            const SizedBox(height: 8),
+            DropdownButtonFormField<double>(
               value: const [1, 1.5, 2, 2.5, 3, 3.07, 3.5, 4, 4.5, 4.6, 5, 6, 7.5, 10, 12, 15, 20, 25, 30, 40, 50, 75, 100]
-                      .contains(double.tryParse(paygDataRateController.text))
-                  ? double.tryParse(paygDataRateController.text)
-                  : null,
+                  .contains(double.tryParse(paygDataRateController.text))
+                  ? double.tryParse(paygDataRateController.text) : null,
               isExpanded: true,
-              hint: const Text('Choose a PAYG data rate'),
-              items: const [1, 1.5, 2, 2.5, 3, 3.07, 3.5, 4, 4.5, 4.6, 5, 6, 7.5, 10, 12, 15, 20, 25, 30, 40, 50, 75, 100]
+              decoration: fieldDecoration('Common PAYG rates', 'Select a rate'),
+              items: const [1, 1.5, 2, 2.5, 3, 3.07, 3.5, 4, 4.5, 5, 6, 7.5, 10, 12, 15, 20, 25, 30, 40, 50, 75, 100]
                   .map((rate) => DropdownMenuItem<double>(
-                        value: rate.toDouble(),
-                        child: Text('₦${rate.toStringAsFixed(rate == rate.roundToDouble() ? 0 : 2)} / MB'),
-                      )).toList(),
-              onChanged: (value) {
-                if (value != null) setState(() => paygDataRateController.text = value.toString());
-              },
+                    value: rate.toDouble(),
+                    child: Text('₦${rate.toStringAsFixed(rate == rate.roundToDouble() ? 0 : 2)} / MB'),
+                  )).toList(),
+              onChanged: (value) { if (value != null) setState(() => paygDataRateController.text = value.toString()); },
             ),
+            const SizedBox(height: 10),
             TextField(
               controller: paygDataRateController,
               keyboardType: const TextInputType.numberWithOptions(decimal: true),
-              decoration: const InputDecoration(
-                border: OutlineInputBorder(),
-                labelText: 'Your actual PAYG data tariff (₦/MB)',
-                hintText: 'Enter the rate shown by your network',
-              ),
+              decoration: fieldDecoration('Custom PAYG rate (₦/MB)', 'Enter the rate from your operator'),
             ),
-            const SizedBox(height: 6),
-            const Text(
-              'Use PAYG only when your bundle is exhausted or the operator confirms out-of-bundle charging. Bundle cost is calculated separately from your bundle price and size.',
-              style: TextStyle(color: Colors.orangeAccent, fontSize: 12),
-            ),
-            const SizedBox(height: 12),
-            ElevatedButton(
+            const SizedBox(height: 8),
+            const Text('PAYG applies only when your bundle is exhausted or your operator confirms out-of-bundle charging. Bundle pricing is calculated separately.',
+              style: TextStyle(color: Colors.orangeAccent, fontSize: 11)),
+          ]),
+
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton.icon(
               onPressed: _saveSettings,
+              icon: const Icon(Icons.save_outlined),
+              label: const Text('Save all settings'),
               style: ElevatedButton.styleFrom(
                 backgroundColor: const Color(0xFF16C7B5),
                 foregroundColor: Colors.black,
-                minimumSize: const Size(double.infinity, 48),
+                minimumSize: const Size(double.infinity, 50),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
               ),
-              child: const Text('Save Settings'),
             ),
-            const SizedBox(height: 8),
-            const Text(
-              'Network and active SIM detection are automatic. Data balance is requested using the detected network and active data SIM. Manual mode uses the values you enter.',
-              style: TextStyle(color: Colors.grey, fontSize: 12),
-            ),
-            const SizedBox(height: 16),
-            const RemoveAdsPanel(),
-            const BusinessAdvertisingPanel(),
-          ],
-        ),
-      );
+          ),
+          const SizedBox(height: 8),
+          const Center(child: Text('Network and SIM detection are automatic.',
+            style: TextStyle(color: Colors.white54, fontSize: 11))),
+          const SizedBox(height: 14),
+          const RemoveAdsPanel(),
+          const BusinessAdvertisingPanel(),
+        ],
+      ),
+    );
+  }
 }
