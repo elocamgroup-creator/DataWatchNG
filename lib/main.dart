@@ -2215,6 +2215,12 @@ class _HomeScreenState extends State<HomeScreen> {
             const Divider(height: 24),
             Text('Detected tariff settings for $network',
                 style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+            _row('Latest airtime balance', airtimeBalanceDisplay == 'Not checked'
+                ? (airtimeBalanceConfigured ? '₦${startingAirtimeBalance.toStringAsFixed(2)}' : 'Not checked')
+                : airtimeBalanceDisplay),
+            _row('Latest data balance', dataBalanceDisplay == 'Not checked'
+                ? (dataBalanceController.text.trim().isEmpty ? 'Not checked' : '${dataBalanceController.text} MB')
+                : dataBalanceDisplay),
             _row('Current call rate', voiceController.text.trim().isEmpty
                 ? 'Not detected — select or enter a tariff'
                 : '${voiceController.text} kobo/sec'),
