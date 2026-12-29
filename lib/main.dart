@@ -2201,7 +2201,7 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ]),
 
-          section('Bundle settings', Icons.data_usage_outlined, [
+          section('Bundle settings', Icons.data_usage, [
             TextField(
               controller: priceController,
               keyboardType: const TextInputType.numberWithOptions(decimal: true),
@@ -2342,7 +2342,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   ? double.tryParse(paygDataRateController.text) : null,
               isExpanded: true,
               decoration: fieldDecoration('Common PAYG rates', 'Select a rate'),
-              items: const [1, 1.5, 2, 2.5, 3, 3.07, 3.5, 4, 4.5, 5, 6, 7.5, 10, 12, 15, 20, 25, 30, 40, 50, 75, 100]
+              items: const [1, 1.5, 2, 2.5, 3, 3.07, 3.5, 4, 4.5, 4.6, 5, 6, 7.5, 10, 12, 15, 20, 25, 30, 40, 50, 75, 100]
                   .map((rate) => DropdownMenuItem<double>(
                     value: rate.toDouble(),
                     child: Text('₦${rate.toStringAsFixed(rate == rate.roundToDouble() ? 0 : 2)} / MB'),
