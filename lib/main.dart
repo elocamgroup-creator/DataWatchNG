@@ -2127,7 +2127,7 @@ class _HomeScreenState extends State<HomeScreen> {
               Container(
                 padding: const EdgeInsets.all(8),
                 decoration: BoxDecoration(
-                  color: const Color(0xFF16C7B5).withOpacity(0.12),
+                  color: const Color(0xFF16C7B5).withValues(alpha: 0.12),
                   borderRadius: BorderRadius.circular(9),
                 ),
                 child: Icon(icon, color: const Color(0xFF16C7B5), size: 19),
@@ -2216,7 +2216,7 @@ class _HomeScreenState extends State<HomeScreen> {
               )),
               const SizedBox(width: 10),
               SizedBox(width: 100, child: DropdownButtonFormField<String>(
-                value: bundleSizeUnit,
+                initialValue: bundleSizeUnit,
                 isExpanded: true,
                 decoration: fieldDecoration('Unit', ''),
                 items: const [
@@ -2236,7 +2236,7 @@ class _HomeScreenState extends State<HomeScreen> {
             ]),
             const SizedBox(height: 10),
             DropdownButtonFormField<String>(
-              value: balanceMode,
+              initialValue: balanceMode,
               isExpanded: true,
               decoration: fieldDecoration('Balance calculation source', ''),
               items: const [
@@ -2315,7 +2315,7 @@ class _HomeScreenState extends State<HomeScreen> {
               style: const TextStyle(color: Colors.white60, fontSize: 12)),
             const SizedBox(height: 8),
             DropdownButtonFormField<double>(
-              value: const [11, 12, 15, 18, 20, 22, 25, 30, 33, 35, 40, 45, 50, 60, 75, 100, 150, 200, 300]
+              initialValue: const [11, 12, 15, 18, 20, 22, 25, 30, 33, 35, 40, 45, 50, 60, 75, 100, 150, 200, 300]
                   .contains(double.tryParse(voiceController.text))
                   ? double.tryParse(voiceController.text) : null,
               isExpanded: true,
@@ -2337,7 +2337,7 @@ class _HomeScreenState extends State<HomeScreen> {
               style: const TextStyle(color: Colors.white60, fontSize: 12)),
             const SizedBox(height: 8),
             DropdownButtonFormField<double>(
-              value: const [1, 1.5, 2, 2.5, 3, 3.07, 3.5, 4, 4.5, 4.6, 5, 6, 7.5, 10, 12, 15, 20, 25, 30, 40, 50, 75, 100]
+              initialValue: const [1, 1.5, 2, 2.5, 3, 3.07, 3.5, 4, 4.5, 4.6, 5, 6, 7.5, 10, 12, 15, 20, 25, 30, 40, 50, 75, 100]
                   .contains(double.tryParse(paygDataRateController.text))
                   ? double.tryParse(paygDataRateController.text) : null,
               isExpanded: true,
