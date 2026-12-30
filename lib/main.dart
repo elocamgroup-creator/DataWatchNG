@@ -355,7 +355,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     await _loadReports();
     if (!mounted) return;
     _startMonitoring();
-    _listenForCalls();
+    if (monitoring) _listenForCalls();
     _refreshNetwork();
     _loadBackgroundUsage();
     _loadBlockedApps();
@@ -592,6 +592,20 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         enabled ? "startForegroundService" : "stopForegroundService",
       );
       if (enabled) {
+        // Call monitoring follows the same master monitoring switch.
+        _listenForCalls();
+      } else {
+        await _callSubscription?.cancel();
+        _callSubscription = null;
+        await platform.invokeMethod('stopCallMonitoring');
+        _callTimer?.cancel();
+        if (mounted) setState(() {
+          callActive = false;
+          callSecs = 0;
+          callStatus = 'Call monitoring paused';
+        });
+      }
+      if (enabled) {
         // Reset mobile-byte counters to this app/monitoring start.
         await Future.delayed(const Duration(milliseconds: 400));
         await platform.invokeMethod<bool>("resetBackgroundMonitoringSession");
@@ -695,6 +709,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   void _listenForCalls() {
+    if (!monitoring) return;
     _callSubscription?.cancel();
     _callSubscription = callChannel.receiveBroadcastStream().listen((event) {
       if (!mounted || event is! Map) return;
