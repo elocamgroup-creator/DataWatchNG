@@ -772,7 +772,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           _callStartTime = null;
           _callRateAtStart = null;
           _ringingAt = null;
-          _outgoingAttemptAt = null;
           _callWasRinging = false;
           callStatus = 'No active call';
         });
