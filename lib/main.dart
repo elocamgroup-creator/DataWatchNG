@@ -1591,6 +1591,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _enterManualAirtimeBalance() async {
+    final now = DateTime.now();
     final controller = TextEditingController(
       text: airtimeBalanceConfigured ? startingAirtimeBalance.toStringAsFixed(2) : '',
     );
@@ -2120,6 +2121,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   Widget _reports() {
+    final now = DateTime.now();
 
     List<Map<String, dynamic>> period(
         List<Map<String, dynamic>> rows, bool monthly) {
