@@ -273,7 +273,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   double alertThreshold = 80;
   String bundleSizeUnit = 'MB';
   DateTime? _lastTrafficSampleAt;
-  DateTime? _lastAppUsageRefreshAt;
   DateTime? appUsageUpdatedAt;
   bool reportsLoaded = false;
 
@@ -595,7 +594,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         _refreshGuardianStatus();
       }
       if (DateTime.now().second % 30 == 0) _refreshNetwork();
-      final now = DateTime.now();
             if (!monitoring) return;
 
       try {
@@ -1419,8 +1417,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       sortedApps.sort((a, b) {
         final nameA = (a['appName']?.toString() ?? '').trim();
         final nameB = (b['appName']?.toString() ?? '').trim();
-        final numericA = RegExp(r'^\\d').hasMatch(nameA);
-        final numericB = RegExp(r'^\\d').hasMatch(nameB);
+        final numericA = RegExp(r'^\d').hasMatch(nameA);
+        final numericB = RegExp(r'^\d').hasMatch(nameB);
         if (numericA != numericB) return numericA ? 1 : -1;
         return nameA.toLowerCase().compareTo(nameB.toLowerCase());
       });
@@ -1626,7 +1624,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
     controller.dispose();
     if (amount == null) return;
-    final now = DateTime.now();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setDouble('airtime_balance', amount);
     await prefs.setInt('airtime_balance_set_at', now.millisecondsSinceEpoch);
@@ -2123,7 +2120,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   Widget _reports() {
-    final now = DateTime.now();
 
     List<Map<String, dynamic>> period(
         List<Map<String, dynamic>> rows, bool monthly) {
