@@ -15,6 +15,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.Process
 import android.provider.Settings
+import android.provider.CallLog
 import android.telephony.PhoneStateListener
 import android.telephony.SignalStrength
 import android.telephony.SubscriptionManager
@@ -117,18 +118,42 @@ class MainActivity : FlutterActivity() {
                 }
 
                 "requestPhonePermission" -> {
-                    if (checkSelfPermission(Manifest.permission.READ_PHONE_STATE)
-                        == PackageManager.PERMISSION_GRANTED
-                    ) {
-                        startCallListener()
-                        result.success(true)
-                    } else {
-                        requestPermissions(
-                            arrayOf(Manifest.permission.READ_PHONE_STATE),
-                            1001
-                        )
-                        result.success(false)
+                    val phoneGranted = checkSelfPermission(Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED
+                    val callLogGranted = checkSelfPermission(Manifest.permission.READ_CALL_LOG) == PackageManager.PERMISSION_GRANTED
+                    if (!phoneGranted || !callLogGranted) {
+                        val requested = mutableListOf<String>()
+                        if (!phoneGranted) requested.add(Manifest.permission.READ_PHONE_STATE)
+                        if (!callLogGranted) requested.add(Manifest.permission.READ_CALL_LOG)
+                        requestPermissions(requested.toTypedArray(), 1001)
                     }
+                    if (phoneGranted) startCallListener()
+                    result.success(phoneGranted && callLogGranted)
+                }
+
+                "getLatestOutgoingCall" -> {
+                    if (checkSelfPermission(Manifest.permission.READ_CALL_LOG) != PackageManager.PERMISSION_GRANTED) {
+                        result.error("PERMISSION_REQUIRED", "Allow call history access to read the connected outgoing-call duration.", null)
+                    } else {
+                        val after = call.argument<Long>("after") ?: 0L
+                        val cursor = contentResolver.query(
+                            CallLog.Calls.CONTENT_URI,
+                            arrayOf(CallLog.Calls.TYPE, CallLog.Calls.DATE, CallLog.Calls.DURATION),
+                            "${CallLog.Calls.TYPE} = ? AND ${CallLog.Calls.DATE} >= ?",
+                            arrayOf(CallLog.Calls.OUTGOING_TYPE.toString(), after.toString()),
+                            "${CallLog.Calls.DATE} DESC"
+                        )
+                        var details: Map<String, Any>? = null
+                        cursor?.use {
+                            if (it.moveToFirst()) {
+                                details = mapOf(
+                                    "durationSecs" to it.getLong(it.getColumnIndexOrThrow(CallLog.Calls.DURATION)),
+                                    "date" to it.getLong(it.getColumnIndexOrThrow(CallLog.Calls.DATE))
+                                )
+                            }
+                        }
+                        result.success(details)
+                    }
+                }
                 }
 
                 "openUsageSettings" -> {
@@ -434,11 +459,9 @@ class MainActivity : FlutterActivity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
 
         if (requestCode == 1001) {
-            if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
-                startCallListener()
-            } else {
-                callEvents?.success(mapOf("state" to "PERMISSION_REQUIRED"))
-            }
+            val phoneGranted = checkSelfPermission(Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED
+            if (phoneGranted) startCallListener()
+            else callEvents?.success(mapOf("state" to "PERMISSION_REQUIRED"))
         } else if (requestCode == 1002 || requestCode == 1003) {
             // The user can tap the relevant balance button again after granting permission.
         }
