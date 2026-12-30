@@ -1551,6 +1551,56 @@ class _HomeScreenState extends State<HomeScreen> {
     return false;
   }
 
+  Future<void> _enterManualAirtimeBalance() async {
+    final controller = TextEditingController(
+      text: airtimeBalanceConfigured ? startingAirtimeBalance.toStringAsFixed(2) : '',
+    );
+    final amount = await showDialog<double>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Enter airtime balance'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          decoration: const InputDecoration(
+            labelText: 'Current airtime (₦)',
+            hintText: 'e.g. 125.50',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () {
+              final value = double.tryParse(controller.text.trim());
+              if (value != null && value >= 0) Navigator.pop(dialogContext, value);
+            },
+            child: const Text('Save balance'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (amount == null) return;
+    final now = DateTime.now();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setDouble('airtime_balance', amount);
+    await prefs.setInt('airtime_balance_set_at', now.millisecondsSinceEpoch);
+    await prefs.setString('automatic_airtime_display', '₦${amount.toStringAsFixed(2)} (manual)');
+    await prefs.setDouble('automatic_airtime_naira', amount);
+    if (!mounted) return;
+    setState(() {
+      startingAirtimeBalance = amount;
+      airtimeBalanceConfigured = true;
+      airtimeBalanceSetAt = now;
+      airtimeBalanceDisplay = '₦${amount.toStringAsFixed(2)} (manual)';
+      airtimeController.text = amount.toStringAsFixed(2);
+    });
+  }
+
   Future<void> _checkAirtimeBalance() async {
     if (balanceLoading) return;
     setState(() => balanceLoading = true);
@@ -1574,52 +1624,21 @@ class _HomeScreenState extends State<HomeScreen> {
       });
       if (amount == null && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('The network replied, but its main airtime balance could not be identified. Please retry.')),
+          const SnackBar(content: Text('The network replied, but its main airtime balance could not be identified. You can enter it manually.')),
         );
+        await _enterManualAirtimeBalance();
       }
     } on PlatformException catch (e) {
-      if (e.code == 'ACCESSIBILITY_REQUIRED') {
-        if (!mounted) return;
-        final openSettings = await showDialog<bool>(
-          context: context,
-          builder: (dialogContext) => AlertDialog(
-            title: const Text('Enable USSD balance capture?'),
-            content: const Text(
-              'Android requires an Accessibility Service to read text from the operator’s USSD popup when the normal USSD callback fails. This permission is powerful: while enabled, Android allows the service to inspect window content. DataWatchNG filters this to phone, dialer and USSD system windows and saves only text that looks like an airtime balance. It does not intentionally collect other app screens, passwords or keystrokes. Enable it only if you are comfortable with this access.',
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(dialogContext, false),
-                child: const Text('Not now'),
-              ),
-              ElevatedButton(
-                onPressed: () => Navigator.pop(dialogContext, true),
-                child: const Text('Open accessibility settings'),
-              ),
-            ],
-          ),
-        );
-        if (openSettings == true) {
-          await platform.invokeMethod<bool>('openBalanceAccessibilitySettings');
-          if (mounted) ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('In Accessibility settings, enable DataWatchNG USSD Balance Capture, then return and tap Check Airtime again.')),
-          );
-        }
-      } else if (e.code == 'SMS_PERMISSION_REQUIRED') {
-        try {
-          await platform.invokeMethod<bool>('requestBalanceSmsPermission');
-          if (mounted) ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Allow SMS access if prompted. DataWatchNG checks only recent messages that look like airtime balance replies. Tap Check Airtime again after permission is granted.')),
-          );
-        } catch (_) {
-          if (mounted) ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('SMS permission could not be requested. You can still retry the USSD balance check.')),
-          );
-        }
-      } else if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message ?? 'Could not retrieve airtime balance.')));
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.message ?? 'Automatic balance check failed. Enter the balance manually if needed.')),
+      );
+      if (e.code == 'USSD_FAILED' || e.code == 'UNSUPPORTED') {
+        await _enterManualAirtimeBalance();
       }
-    } finally { if (mounted) setState(() => balanceLoading = false); }
+    } finally {
+      if (mounted) setState(() => balanceLoading = false);
+    }
   }
 
   Future<void> _checkDataBalance() async {
