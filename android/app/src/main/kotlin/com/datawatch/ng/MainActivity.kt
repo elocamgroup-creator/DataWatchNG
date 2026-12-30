@@ -154,7 +154,6 @@ class MainActivity : FlutterActivity() {
                         result.success(details)
                     }
                 }
-                }
 
                 "openUsageSettings" -> {
                     startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
