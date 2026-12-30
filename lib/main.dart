@@ -2133,7 +2133,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final start = _reportStart(now);
     final end = _reportEnd(now);
     return rows.where((row) {
-      final date = DateTime.tryParse(row['startAt']?.toString() ?? '');
+      final date = DateTime.tryParse(row['startAt']?.toString() ?? row['capturedAt']?.toString() ?? '');
       return date != null && !date.isBefore(start) && !date.isAfter(end);
     }).toList();
   }
