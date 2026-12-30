@@ -238,7 +238,7 @@ class HomeScreen extends StatefulWidget {
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> {
+class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   static const platform = MethodChannel('com.datawatch.ng/usage');
   static const callChannel = EventChannel('com.datawatch.ng/calls');
 
@@ -318,7 +318,32 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _initialize();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && _tab == 2) {
+      _checkUsageAccessAndRefresh();
+    }
+  }
+
+  Future<void> _checkUsageAccessAndRefresh() async {
+    try {
+      final granted = await platform.invokeMethod<bool>('hasUsageAccess') ?? false;
+      if (!mounted) return;
+      if (granted) {
+        await _loadPerAppUsage();
+      } else {
+        setState(() {
+          appUsageError = 'USAGE_ACCESS_REQUIRED';
+          appUsageLoading = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) setState(() => appUsageError = 'USAGE_ACCESS_REQUIRED');
+    }
   }
 
   Future<void> _initialize() async {
@@ -328,7 +353,6 @@ class _HomeScreenState extends State<HomeScreen> {
     _startMonitoring();
     _listenForCalls();
     _refreshNetwork();
-    _loadPerAppUsage();
     _loadBackgroundUsage();
     _loadBlockedApps();
     if (balanceMode == 'Automatic') _refreshBalances();
@@ -572,12 +596,7 @@ class _HomeScreenState extends State<HomeScreen> {
       }
       if (DateTime.now().second % 30 == 0) _refreshNetwork();
       final now = DateTime.now();
-      if (_lastAppUsageRefreshAt == null ||
-          now.difference(_lastAppUsageRefreshAt!).inSeconds >= 60) {
-        _lastAppUsageRefreshAt = now;
-        _loadPerAppUsage();
-      }
-      if (!monitoring) return;
+            if (!monitoring) return;
 
       try {
         final rx = await platform.invokeMethod<int>('getTotalRxBytes');
@@ -887,6 +906,8 @@ class _HomeScreenState extends State<HomeScreen> {
     _timer?.cancel();
     _callTimer?.cancel();
     _callSubscription?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    appSearchController.dispose();
     calcMb.dispose();
     calcSec.dispose();
     priceController.dispose();
@@ -958,6 +979,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   onSelected: (_) {
                     if (_tab == i) return;
                     setState(() => _tab = i);
+                    if (i == 2) _loadPerAppUsage();
                     DataWatchMonetization.maybeShowInterstitial();
                   },
                 ),
@@ -1342,24 +1364,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _refreshAppUsage() async {
-    if (appUsageLoading) return;
-    setState(() {
-      appUsageLoading = true;
-      appUsage = [];
-      appUsageUpdatedAt = null;
-      appUsageError = null;
-    });
-    try {
-      await platform.invokeMethod('resetAppUsageBaseline');
-    } catch (_) {
-      if (!mounted) return;
-      setState(() {
-        appUsageLoading = false;
-        appUsageError = 'Unable to reset the app usage baseline.';
-      });
-      return;
-    }
-    if (mounted) setState(() => appUsageLoading = false);
+    // Refresh readings without resetting the historical measurement baseline.
     await _loadPerAppUsage();
   }
 
@@ -1376,20 +1381,22 @@ class _HomeScreenState extends State<HomeScreen> {
       if (result == null || result["available"] != true) {
         setState(() {
           appUsage = [];
-          appUsageError =
-              result?["reason"]?.toString() ?? "STATISTICS_UNAVAILABLE";
+          appUsageError = result?["reason"]?.toString() ?? "STATISTICS_UNAVAILABLE";
           appUsageLoading = false;
         });
         return;
       }
       final raw = result["apps"];
+      final usageGranted = result["usageAvailable"] != false;
       setState(() {
+        // Keep the installed-app inventory visible so block/unblock still works
+        // even when Android Usage Access has not been granted.
         appUsage = raw is List
-            ? raw
-                .whereType<Map>()
-                .map((item) => Map<String, dynamic>.from(item))
-                .toList()
+            ? raw.whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList()
             : [];
+        appUsageError = usageGranted
+            ? null
+            : (result["reason"]?.toString() ?? "USAGE_ACCESS_REQUIRED");
         appUsagePeriodDays = (result["periodDays"] as num?)?.toInt() ?? 30;
         appUsageUpdatedAt = DateTime.now();
         appUsageLoading = false;
@@ -1702,24 +1709,30 @@ class _HomeScreenState extends State<HomeScreen> {
             Row(children: [
               ElevatedButton(
                   onPressed: appUsageLoading ? null : _refreshAppUsage,
-                  child: Text(appUsageLoading ? "Resetting..." : "Refresh")),
+                  child: Text(appUsageLoading ? "Loading..." : "Refresh readings")),
               const SizedBox(width: 10),
-              if (appUsageError == "USAGE_ACCESS_REQUIRED")
-                ElevatedButton(
-                    onPressed: _openUsageSettings,
-                    child: const Text("Grant Usage Access")),
+              OutlinedButton(
+                  onPressed: _openUsageSettings,
+                  child: const Text("Grant Usage Access")),
             ]),
             const SizedBox(height: 12),
             if (appUsageLoading)
-              const Center(child: CircularProgressIndicator())
-            else if (appUsageError == "USAGE_ACCESS_REQUIRED")
-              const Text(
-                  "Usage Access permission is required. Grant it in Android settings, return here, and tap Refresh.",
-                  style: TextStyle(color: Colors.orange))
+              const Center(child: CircularProgressIndicator()),
+            if (appUsageError == "USAGE_ACCESS_REQUIRED")
+              const Padding(
+                padding: EdgeInsets.only(bottom: 10),
+                child: Text(
+                  "Grant Usage Access in Android settings, then return to DataWatch. App controls remain available; usage figures update after access is granted.",
+                  style: TextStyle(color: Colors.orange),
+                ),
+              )
             else if (appUsageError != null)
-              Text("App usage statistics unavailable: " + appUsageError!,
-                  style: const TextStyle(color: Colors.grey))
-            else if (appUsage.isEmpty)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Text("App usage statistics unavailable: " + appUsageError!,
+                    style: const TextStyle(color: Colors.grey)),
+              ),
+            if (!appUsageLoading && appUsage.isEmpty)
               const Text("No installed apps were returned by Android.",
                   style: TextStyle(color: Colors.grey))
             else if (appUsage.where((app) {
