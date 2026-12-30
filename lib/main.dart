@@ -355,7 +355,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     await _loadReports();
     if (!mounted) return;
     _startMonitoring();
-    if (monitoring) _listenForCalls();
+    if (monitoring) {
+      _listenForCalls();
+      // Ask for call-state and call-history access as soon as monitoring starts.
+      // Android still requires the user to approve its system permission prompt.
+      await platform.invokeMethod('requestPhonePermission').catchError((_) => false);
+    }
     _refreshNetwork();
     _loadBackgroundUsage();
     _loadBlockedApps();
@@ -592,8 +597,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         enabled ? "startForegroundService" : "stopForegroundService",
       );
       if (enabled) {
-        // Call monitoring follows the same master monitoring switch.
+        // The master monitoring switch also owns call monitoring. Reattach the
+        // event stream and re-request Android permissions when monitoring resumes.
         _listenForCalls();
+        await platform.invokeMethod('requestPhonePermission');
       } else {
         await _callSubscription?.cancel();
         _callSubscription = null;
@@ -602,6 +609,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         if (mounted) setState(() {
           callActive = false;
           callSecs = 0;
+          _callStartTime = null;
+          _callRateAtStart = null;
+          _callWasRinging = false;
+          _ringingAt = null;
+          _outgoingAttemptAt = null;
           callStatus = 'Call monitoring paused';
         });
       }
