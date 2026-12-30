@@ -1578,7 +1578,34 @@ class _HomeScreenState extends State<HomeScreen> {
         );
       }
     } on PlatformException catch (e) {
-      if (e.code == 'SMS_PERMISSION_REQUIRED') {
+      if (e.code == 'ACCESSIBILITY_REQUIRED') {
+        if (!mounted) return;
+        final openSettings = await showDialog<bool>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            title: const Text('Enable USSD balance capture?'),
+            content: const Text(
+              'Android requires an Accessibility Service to read text from the operator’s USSD popup when the normal USSD callback fails. This permission is powerful: while enabled, Android allows the service to inspect window content. DataWatchNG filters this to phone, dialer and USSD system windows and saves only text that looks like an airtime balance. It does not intentionally collect other app screens, passwords or keystrokes. Enable it only if you are comfortable with this access.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, false),
+                child: const Text('Not now'),
+              ),
+              ElevatedButton(
+                onPressed: () => Navigator.pop(dialogContext, true),
+                child: const Text('Open accessibility settings'),
+              ),
+            ],
+          ),
+        );
+        if (openSettings == true) {
+          await platform.invokeMethod<bool>('openBalanceAccessibilitySettings');
+          if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('In Accessibility settings, enable DataWatchNG USSD Balance Capture, then return and tap Check Airtime again.')),
+          );
+        }
+      } else if (e.code == 'SMS_PERMISSION_REQUIRED') {
         try {
           await platform.invokeMethod<bool>('requestBalanceSmsPermission');
           if (mounted) ScaffoldMessenger.of(context).showSnackBar(
@@ -1586,7 +1613,7 @@ class _HomeScreenState extends State<HomeScreen> {
           );
         } catch (_) {
           if (mounted) ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('SMS permission could not be requested. You can still try the USSD balance check.')),
+            const SnackBar(content: Text('SMS permission could not be requested. You can still retry the USSD balance check.')),
           );
         }
       } else if (mounted) {
