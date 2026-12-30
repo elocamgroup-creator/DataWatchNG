@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ussd_balance_accessibility_description">Reads balance text only from phone and USSD system windows so DataWatchNG can detect your operator's airtime response. It does not record other app screens, passwords, or keystrokes.</string>
+</resources>
