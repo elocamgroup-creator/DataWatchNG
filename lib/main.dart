@@ -2201,7 +2201,7 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ]),
 
-          section('Bundle settings', Icons.data_usage, [
+          section('Network, bundle & tariffs', Icons.tune, [
             TextField(
               controller: priceController,
               keyboardType: const TextInputType.numberWithOptions(decimal: true),
@@ -2265,9 +2265,9 @@ class _HomeScreenState extends State<HomeScreen> {
                 decoration: fieldDecoration('Remaining data (MB)', 'Enter remaining data in MB'),
               ),
             ],
-          ]),
-
-          section('Live network balances', Icons.account_balance_wallet_outlined, [
+            const Divider(height: 24),
+            const Text('Live network balances', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 8),
             const Text('Request your current balances directly from your mobile operator. The app displays a value only when it can identify the returned amount.',
               style: TextStyle(color: Colors.white60, fontSize: 12)),
             const SizedBox(height: 12),
@@ -2308,9 +2308,9 @@ class _HomeScreenState extends State<HomeScreen> {
             const SizedBox(height: 8),
             Text('Last detected network: $network. Airtime checks use the default voice SIM; data checks use the default data SIM.',
               style: const TextStyle(color: Colors.white54, fontSize: 11)),
-          ]),
-
-          section('Call tariff', Icons.call_outlined, [
+            const Divider(height: 24),
+            const Text('Call tariff', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 8),
             Text('Detected or selected rate for $network (kobo per second).',
               style: const TextStyle(color: Colors.white60, fontSize: 12)),
             const SizedBox(height: 8),
@@ -2330,9 +2330,9 @@ class _HomeScreenState extends State<HomeScreen> {
               keyboardType: const TextInputType.numberWithOptions(decimal: true),
               decoration: fieldDecoration('Custom call rate (kobo/sec)', 'Enter the rate from your operator'),
             ),
-          ]),
-
-          section('PAYG data tariff', Icons.price_change_outlined, [
+            const Divider(height: 24),
+            const Text('Mobile data tariff', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 8),
             Text('Out-of-bundle rate for $network (₦ per MB).',
               style: const TextStyle(color: Colors.white60, fontSize: 12)),
             const SizedBox(height: 8),
@@ -2341,7 +2341,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   .contains(double.tryParse(paygDataRateController.text))
                   ? double.tryParse(paygDataRateController.text) : null,
               isExpanded: true,
-              decoration: fieldDecoration('Common PAYG rates', 'Select a rate'),
+              decoration: fieldDecoration('Common data rates', 'Select a rate'),
               items: const [1, 1.5, 2, 2.5, 3, 3.07, 3.5, 4, 4.5, 4.6, 5, 6, 7.5, 10, 12, 15, 20, 25, 30, 40, 50, 75, 100]
                   .map((rate) => DropdownMenuItem<double>(
                     value: rate.toDouble(),
@@ -2353,10 +2353,10 @@ class _HomeScreenState extends State<HomeScreen> {
             TextField(
               controller: paygDataRateController,
               keyboardType: const TextInputType.numberWithOptions(decimal: true),
-              decoration: fieldDecoration('Custom PAYG rate (₦/MB)', 'Enter the rate from your operator'),
+              decoration: fieldDecoration('Custom data rate (₦/MB)', 'Enter the rate from your operator'),
             ),
             const SizedBox(height: 8),
-            const Text('PAYG applies only when your bundle is exhausted or your operator confirms out-of-bundle charging. Bundle pricing is calculated separately.',
+            const Text('This rate applies when your bundle is exhausted or your operator confirms out-of-bundle charging. Bundle pricing is calculated separately.',
               style: TextStyle(color: Colors.orangeAccent, fontSize: 11)),
           ]),
 
