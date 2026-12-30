@@ -275,6 +275,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   DateTime? _lastTrafficSampleAt;
   DateTime? appUsageUpdatedAt;
   bool reportsLoaded = false;
+  String reportPeriod = 'Today';
+  DateTime? customReportStart;
+  DateTime? customReportEnd;
 
   Timer? _timer;
   Timer? _maintenanceTimer;
@@ -2059,9 +2062,62 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         ],
       ));
 
+  DateTime _reportStart(DateTime now) {
+    final today = DateTime(now.year, now.month, now.day);
+    if (reportPeriod == 'This week') {
+      return today.subtract(Duration(days: today.weekday - DateTime.monday));
+    }
+    if (reportPeriod == 'This month') return DateTime(now.year, now.month, 1);
+    if (reportPeriod == 'Custom' && customReportStart != null) {
+      return DateTime(customReportStart!.year, customReportStart!.month, customReportStart!.day);
+    }
+    return today;
+  }
+
+  DateTime _reportEnd(DateTime now) {
+    if (reportPeriod == 'Custom' && customReportEnd != null) {
+      return DateTime(customReportEnd!.year, customReportEnd!.month, customReportEnd!.day, 23, 59, 59);
+    }
+    return DateTime(now.year, now.month, now.day, 23, 59, 59);
+  }
+
+  List<Map<String, dynamic>> _reportsForSelectedPeriod(
+      List<Map<String, dynamic>> rows) {
+    final now = DateTime.now();
+    final start = _reportStart(now);
+    final end = _reportEnd(now);
+    return rows.where((row) {
+      final date = DateTime.tryParse(row['startAt']?.toString() ?? '');
+      return date != null && !date.isBefore(start) && !date.isAfter(end);
+    }).toList();
+  }
+
+  Future<void> _chooseCustomReportRange() async {
+    final now = DateTime.now();
+    final initialStart = customReportStart ?? DateTime(now.year, now.month, 1);
+    final initialEnd = customReportEnd ?? now;
+    final picked = await showDateRangePicker(
+      context: context,
+      firstDate: DateTime(2000),
+      lastDate: DateTime(now.year + 1, 12, 31),
+      initialDateRange: DateTimeRange(
+        start: initialStart.isAfter(now) ? now : initialStart,
+        end: initialEnd.isAfter(now) ? now : initialEnd,
+      ),
+      helpText: 'Choose report date range',
+    );
+    if (picked == null || !mounted) return;
+    setState(() {
+      customReportStart = picked.start;
+      customReportEnd = picked.end;
+      reportPeriod = 'Custom';
+    });
+  }
+
   Future<void> _downloadDataReportsPdf() async {
     final pdf = pw.Document();
-    final rows = _aggregateDataReports(dataReports).map((r) {
+    final selectedData = _reportsForSelectedPeriod(_aggregateDataReports(dataReports));
+    final rows = selectedData.map((r) {
       final mb = (r['dataMB'] as num?)?.toDouble() ?? 0;
       final duration = (r['durationSecs'] as num?)?.toInt() ?? 0;
       final cost = r['costNGN'] as num?;
@@ -2075,6 +2131,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }).toList();
     pdf.addPage(pw.MultiPage(build: (context) => [
       pw.Header(level: 0, text: 'DataWatchNG - Data Usage Report'),
+      pw.Paragraph(text: 'Period: $reportPeriod (${_dayKey(_reportStart(DateTime.now()))} to ${_dayKey(_reportEnd(DateTime.now()))})'),
       pw.Paragraph(text: 'Generated: ${DateTime.now().toLocal()}'),
       pw.TableHelper.fromTextArray(
         headers: ['Date / Time', 'Duration', 'Data', 'Estimated cost', 'Source'],
@@ -2091,7 +2148,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   Future<void> _downloadCallReportsPdf() async {
     final pdf = pw.Document();
-    final rows = callReports.map((r) {
+    final selectedCalls = _reportsForSelectedPeriod(callReports);
+    final rows = selectedCalls.map((r) {
       final start = DateTime.tryParse(r['startAt']?.toString() ?? '');
       final duration = (r['durationSecs'] as num?)?.toInt() ?? 0;
       final cost = r['costNGN'] as num?;
@@ -2101,6 +2159,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }).toList();
     pdf.addPage(pw.MultiPage(build: (context) => [
       pw.Header(level: 0, text: 'DataWatchNG - Call Usage Report'),
+      pw.Paragraph(text: 'Period: $reportPeriod (${_dayKey(_reportStart(DateTime.now()))} to ${_dayKey(_reportEnd(DateTime.now()))})'),
       pw.Paragraph(text: 'Generated: ${DateTime.now().toLocal()}'),
       pw.TableHelper.fromTextArray(
         headers: ['Date / Time', 'Call type', 'Duration', 'Estimated cost'],
@@ -2115,7 +2174,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   Widget _dataUsageReportList() {
-    final rows = _aggregateDataReports(dataReports);
+    final rows = _reportsForSelectedPeriod(_aggregateDataReports(dataReports));
     return _card(Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -2156,59 +2215,85 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   Widget _reports() {
-    final now = DateTime.now();
-
-    List<Map<String, dynamic>> period(
-        List<Map<String, dynamic>> rows, bool monthly) {
-      return rows.where((r) {
-        final d = DateTime.tryParse(r['startAt']?.toString() ?? '');
-        if (d == null || d.year != now.year || d.month != now.month) {
-          return false;
-        }
-        return monthly || d.day == now.day;
-      }).toList();
-    }
+    final selectedData = _reportsForSelectedPeriod(_aggregateDataReports(dataReports));
+    final selectedCalls = _reportsForSelectedPeriod(callReports);
 
     double totalMB(List<Map<String, dynamic>> rows) => rows.fold(
         0.0, (sum, r) => sum + ((r['dataMB'] as num?)?.toDouble() ?? 0));
+    int totalDuration(List<Map<String, dynamic>> rows) => rows.fold(
+        0, (sum, r) => sum + ((r['durationSecs'] as num?)?.toInt() ?? 0));
 
-    String totalCost(List<Map<String, dynamic>> rows) {
+    String dataCost(List<Map<String, dynamic>> rows) {
       if (rows.isEmpty || rows.any((r) => r['costNGN'] == null)) {
-        return 'Tariff unavailable';
+        return rows.isEmpty ? 'No recorded usage' : 'Tariff unavailable';
       }
-      final cost =
-          rows.fold(0.0, (sum, r) => sum + (r['costNGN'] as num).toDouble());
+      final cost = rows.fold(0.0,
+          (sum, r) => sum + (r['costNGN'] as num).toDouble());
       return '₦${cost.toStringAsFixed(2)}';
     }
 
-    Widget summary(String heading, bool monthly) {
-      final data = period(dataReports, monthly);
-      final calls = period(callReports, monthly);
-      return _card(Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(heading,
-              style:
-                  const TextStyle(fontWeight: FontWeight.bold, fontSize: 17)),
-          Text('Data consumed: ${totalMB(data).toStringAsFixed(3)} MB'),
-          Text('Data cost: ${totalCost(data)}'),
-          Text('Calls recorded: ${calls.length}'),
-          Text('Call cost: ${totalCost(calls)}'),
-        ],
-      ));
-    }
+    final outgoing = selectedCalls.where((r) => r['callType'] == 'outgoing').toList();
+    final incoming = selectedCalls.where((r) => r['callType'] == 'incoming').toList();
+    final missed = selectedCalls.where((r) => r['callType'] == 'missed').toList();
+    final outgoingCostKnown = outgoing.isNotEmpty && outgoing.every((r) => r['costNGN'] != null);
+    final outgoingCost = outgoing.fold(0.0,
+        (sum, r) => sum + ((r['costNGN'] as num?)?.toDouble() ?? 0));
+
+    final rangeLabel = reportPeriod == 'Custom' && customReportStart != null && customReportEnd != null
+        ? '${_dayKey(customReportStart!)} – ${_dayKey(customReportEnd!)}'
+        : '${_dayKey(_reportStart(DateTime.now()))} – ${_dayKey(_reportEnd(DateTime.now()))}';
 
     return Column(children: [
-      summary('Today', false),
-      summary('This month', true),
+      _card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Text('REPORT PERIOD', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Colors.white70)),
+        const SizedBox(height: 10),
+        Wrap(spacing: 8, runSpacing: 8, children: [
+          for (final option in ['Today', 'This week', 'This month', 'Custom'])
+            ChoiceChip(
+              label: Text(option),
+              selected: reportPeriod == option,
+              onSelected: (_) {
+                if (option == 'Custom') {
+                  _chooseCustomReportRange();
+                } else {
+                  setState(() => reportPeriod = option);
+                }
+              },
+            ),
+        ]),
+        const SizedBox(height: 8),
+        Text(rangeLabel, style: const TextStyle(color: Colors.white60, fontSize: 12)),
+        if (reportPeriod == 'Custom')
+          Align(alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              onPressed: _chooseCustomReportRange,
+              icon: const Icon(Icons.date_range),
+              label: const Text('Change date range'),
+            )),
+      ])),
+      _card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Text('PERIOD SUMMARY', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17)),
+        const SizedBox(height: 10),
+        Text('Mobile data consumed: ${totalMB(selectedData).toStringAsFixed(3)} MB'),
+        Text('Estimated data cost: ${dataCost(selectedData)}'),
+        Text('Data monitoring time: ${_duration(totalDuration(selectedData))}'),
+        const Divider(height: 20),
+        Text('Outgoing calls: ${outgoing.length} • ${_duration(totalDuration(outgoing))}'),
+        Text('Outgoing call charges: ${outgoing.isEmpty ? 'No outgoing calls' : outgoingCostKnown ? '₦${outgoingCost.toStringAsFixed(2)}' : 'Tariff unavailable'}'),
+        Text('Incoming calls: ${incoming.length} • ${_duration(totalDuration(incoming))}'),
+        Text('Missed calls: ${missed.length}'),
+        const Text('Incoming and missed calls are listed for history and are not charged.',
+            style: TextStyle(color: Colors.white54, fontSize: 11)),
+      ])),
       _dataUsageReportList(),
       _card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
           const Expanded(child: Text('Call reports', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17))),
           TextButton.icon(onPressed: _downloadCallReportsPdf, icon: const Icon(Icons.download), label: const Text('Download PDF')),
         ]),
-        if (callReports.isEmpty) const Text('No reports recorded yet.', style: TextStyle(color: Colors.grey)),
-        ...callReports.take(100).map((r) {
+        if (selectedCalls.isEmpty)
+          const Text('No calls recorded for this period.', style: TextStyle(color: Colors.grey)),
+        ...selectedCalls.take(150).map((r) {
           final start = DateTime.tryParse(r['startAt']?.toString() ?? '');
           final end = DateTime.tryParse(r['endAt']?.toString() ?? '');
           final duration = r['durationSecs'] as num?;
@@ -2217,9 +2302,17 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           return ListTile(contentPadding: EdgeInsets.zero,
             title: Text('${type.toUpperCase()} • ${start == null ? 'Timestamp unavailable' : _stamp(start)}'),
             subtitle: Text('Duration: ${duration == null ? 'Not confirmed' : _duration(duration.toInt())}\\nEnd: ${end == null ? 'Unavailable' : _stamp(end)}'),
-            trailing: Text(cost == null ? 'Tariff N/A' : '₦${cost.toStringAsFixed(2)}'));
+            trailing: Text(type != 'outgoing' ? 'Not charged' : cost == null ? 'Tariff N/A' : '₦${cost.toStringAsFixed(2)}'));
         }),
       ])),
+      const Padding(
+        padding: EdgeInsets.fromLTRB(18, 4, 18, 14),
+        child: Text(
+          'Reports use records saved while DataWatch monitoring and required Android permissions are active. Missing monitoring periods cannot be reconstructed, and app-level historical breakdowns are not available unless Android usage data was collected for that period.',
+          textAlign: TextAlign.center,
+          style: TextStyle(color: Colors.white54, fontSize: 11),
+        ),
+      ),
     ]);
   }
 
