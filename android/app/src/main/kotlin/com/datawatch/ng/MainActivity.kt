@@ -439,18 +439,27 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun getInstalledLaunchableApps(): List<Map<String, Any>> {
-        val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-        val resolved = packageManager.queryIntentActivities(launcherIntent, 0)
-        return resolved.mapNotNull { item ->
-            val appInfo = item.activityInfo?.applicationInfo ?: return@mapNotNull null
+        // Include installed user and system packages, not only apps with a launcher icon.
+        // QUERY_ALL_PACKAGES in the manifest is required for a complete device inventory
+        // on Android 11+; Android may still hide protected/system packages.
+        @Suppress("DEPRECATION")
+        val installed = packageManager.getInstalledApplications(PackageManager.GET_META_DATA)
+        return installed.mapNotNull { appInfo ->
             val pkg = appInfo.packageName ?: return@mapNotNull null
             if (pkg == packageName) return@mapNotNull null
-            val label = packageManager.getApplicationLabel(appInfo).toString()
+            val label = try {
+                packageManager.getApplicationLabel(appInfo).toString()
+            } catch (_: Exception) {
+                pkg
+            }
+            val sharedCount = packageManager.getPackagesForUid(appInfo.uid)?.distinct()?.size ?: 1
             mapOf(
                 "uid" to appInfo.uid,
                 "packageName" to pkg,
                 "appName" to label,
-                "sharedUid" to ((packageManager.getPackagesForUid(appInfo.uid)?.distinct()?.size ?: 0) > 1)
+                "sharedUid" to (sharedCount > 1),
+                "sharedUidPackages" to sharedCount,
+                "systemApp" to ((appInfo.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0)
             )
         }.distinctBy { it["packageName"] as String }
             .sortedBy { (it["appName"] as String).lowercase() }
