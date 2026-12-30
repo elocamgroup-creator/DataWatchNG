@@ -1075,6 +1075,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     if (_tab == i) return;
                     setState(() => _tab = i);
                     if (i == 2) _loadPerAppUsage();
+                    if (i == 6) _loadReportAppUsage();
                     DataWatchMonetization.maybeShowInterstitial();
                   },
                 ),
@@ -2284,6 +2285,31 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     ));
   }
 
+  Widget _reportMetric(String label, String value, IconData icon, Color accent) {
+    return SizedBox(
+      width: (MediaQuery.of(context).size.width - 66) / 2,
+      child: Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: const Color(0xFF0B1625),
+          borderRadius: BorderRadius.circular(13),
+          border: Border.all(color: accent.withOpacity(0.22)),
+        ),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Icon(icon, color: accent, size: 16),
+            const SizedBox(width: 6),
+            Expanded(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis,
+              style: const TextStyle(color: Colors.white60, fontSize: 9, fontWeight: FontWeight.bold, letterSpacing: 0.5))),
+          ]),
+          const SizedBox(height: 9),
+          Text(value, maxLines: 2, overflow: TextOverflow.ellipsis,
+            style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.bold)),
+        ]),
+      ),
+    );
+  }
+
   Widget _reports() {
     final selectedData = _reportsForSelectedPeriod(_aggregateDataReports(dataReports));
     final selectedCalls = _reportsForSelectedPeriod(callReports);
@@ -2314,6 +2340,30 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         : '${_dayKey(_reportStart(DateTime.now()))} – ${_dayKey(_reportEnd(DateTime.now()))}';
 
     return Column(children: [
+      Container(
+        width: double.infinity,
+        margin: const EdgeInsets.fromLTRB(12, 12, 12, 8),
+        padding: const EdgeInsets.all(18),
+        decoration: BoxDecoration(
+          gradient: const LinearGradient(
+            colors: [Color(0xFF123B4A), Color(0xFF14263A), Color(0xFF0B1220)],
+            begin: Alignment.topLeft, end: Alignment.bottomRight),
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: const Color(0xFF16C7B5).withOpacity(0.35)),
+        ),
+        child: Row(children: [
+          const Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('USAGE INSIGHTS', style: TextStyle(color: Color(0xFF16C7B5), fontSize: 11, fontWeight: FontWeight.bold, letterSpacing: 1.4)),
+            SizedBox(height: 6),
+            Text('Your activity, clearly reported.', style: TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.bold)),
+            SizedBox(height: 5),
+            Text('Data, calls and app-by-app usage in one place.', style: TextStyle(color: Colors.white70, fontSize: 11)),
+          ])),
+          const SizedBox(width: 12),
+          Container(width: 48, height: 48, decoration: BoxDecoration(color: const Color(0xFF16C7B5).withOpacity(0.14), borderRadius: BorderRadius.circular(15)),
+            child: const Icon(Icons.analytics_outlined, color: Color(0xFF16C7B5), size: 27)),
+        ]),
+      ),
       _card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         const Text('REPORT PERIOD', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Colors.white70)),
         const SizedBox(height: 10),
@@ -2343,18 +2393,22 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             )),
       ])),
       _card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const Text('PERIOD SUMMARY', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17)),
-        const SizedBox(height: 10),
-        Text('Mobile data consumed: ${totalMB(selectedData).toStringAsFixed(3)} MB'),
-        Text('Estimated data cost: ${dataCost(selectedData)}'),
-        Text('Data monitoring time: ${_duration(totalDuration(selectedData))}'),
-        const Divider(height: 20),
-        Text('Outgoing calls: ${outgoing.length} • ${_duration(totalDuration(outgoing))}'),
-        Text('Outgoing call charges: ${outgoing.isEmpty ? 'No outgoing calls' : outgoingCostKnown ? '₦${outgoingCost.toStringAsFixed(2)}' : 'Tariff unavailable'}'),
-        Text('Incoming calls: ${incoming.length} • ${_duration(totalDuration(incoming))}'),
-        Text('Missed calls: ${missed.length}'),
-        const Text('Incoming and missed calls are listed for history and are not charged.',
-            style: TextStyle(color: Colors.white54, fontSize: 11)),
+        const Text('PERIOD OVERVIEW', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, letterSpacing: 0.5)),
+        const SizedBox(height: 12),
+        Wrap(spacing: 9, runSpacing: 9, children: [
+          _reportMetric('MOBILE DATA', '${totalMB(selectedData).toStringAsFixed(2)} MB', Icons.data_usage_rounded, const Color(0xFF16C7B5)),
+          _reportMetric('DATA COST', dataCost(selectedData), Icons.payments_outlined, const Color(0xFF55C8FF)),
+          _reportMetric('OUTGOING CALLS', '${outgoing.length} • ${_duration(totalDuration(outgoing))}', Icons.call_made_rounded, const Color(0xFFB69CFF)),
+          _reportMetric('CALL CHARGES', outgoing.isEmpty ? 'No outgoing calls' : outgoingCostKnown ? '₦${outgoingCost.toStringAsFixed(2)}' : 'Tariff unavailable', Icons.phone_in_talk_outlined, const Color(0xFFFFC36A)),
+        ]),
+        const Divider(height: 22),
+        Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+          Text('Incoming calls  •  ${incoming.length}', style: const TextStyle(color: Colors.white70, fontSize: 12)),
+          Text('Missed  •  ${missed.length}', style: const TextStyle(color: Colors.white70, fontSize: 12)),
+        ]),
+        const SizedBox(height: 6),
+        Text('Incoming and missed calls are recorded for history and are not charged. Data monitoring time: ${_duration(totalDuration(selectedData))}.',
+          style: const TextStyle(color: Colors.white54, fontSize: 11)),
       ])),
       _dataUsageReportList(),
       _card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
