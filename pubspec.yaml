@@ -1,7 +1,7 @@
 name: datawatch_nigeria
 description: DataWatch Nigeria - See seconds per MB, Naira per second
 publish_to: 'none'
-version: 1.1.10+14
+version: 1.1.11+15
 
 environment:
   sdk: '>=3.0.0 <4.0.0'
