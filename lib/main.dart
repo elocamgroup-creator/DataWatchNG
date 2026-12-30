@@ -313,6 +313,7 @@ class _HomeScreenState extends State<HomeScreen> {
   final sizeController = TextEditingController();
   final voiceController = TextEditingController();
   final paygDataRateController = TextEditingController();
+  final appSearchController = TextEditingController();
 
   @override
   void initState() {
@@ -1623,6 +1624,22 @@ class _HomeScreenState extends State<HomeScreen> {
               Text('Updated ${_stamp(appUsageUpdatedAt!)}',
                   style: const TextStyle(color: Colors.grey, fontSize: 11)),
             const SizedBox(height: 12),
+            TextField(
+              controller: appSearchController,
+              onChanged: (_) => setState(() {}),
+              decoration: InputDecoration(
+                hintText: 'Search installed apps',
+                prefixIcon: const Icon(Icons.search),
+                suffixIcon: appSearchController.text.isEmpty ? null : IconButton(
+                  icon: const Icon(Icons.clear),
+                  onPressed: () { appSearchController.clear(); setState(() {}); },
+                ),
+                filled: true,
+                fillColor: const Color(0xFF0B1422),
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+              ),
+            ),
+            const SizedBox(height: 12),
             Row(children: [
               ElevatedButton(
                   onPressed: appUsageLoading ? null : _refreshAppUsage,
@@ -1644,38 +1661,52 @@ class _HomeScreenState extends State<HomeScreen> {
               Text("App usage statistics unavailable: " + appUsageError!,
                   style: const TextStyle(color: Colors.grey))
             else if (appUsage.isEmpty)
-              const Text("No mobile data usage recorded for this period.",
+              const Text("No installed apps were returned by Android.",
                   style: TextStyle(color: Colors.grey))
+            else if (appUsage.where((app) {
+              final query = appSearchController.text.trim().toLowerCase();
+              return query.isEmpty ||
+                  (app['appName']?.toString().toLowerCase().contains(query) ?? false) ||
+                  (app['packageName']?.toString().toLowerCase().contains(query) ?? false);
+            }).isEmpty)
+              const Text('No apps match your search.', style: TextStyle(color: Colors.grey))
             else
-              ...appUsage.map((app) => Column(
+              ...appUsage.where((app) {
+                final query = appSearchController.text.trim().toLowerCase();
+                if (query.isEmpty) return true;
+                final name = app['appName']?.toString().toLowerCase() ?? '';
+                final packageName = app['packageName']?.toString().toLowerCase() ?? '';
+                return name.contains(query) || packageName.contains(query);
+              }).map((app) => Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         const Divider(),
                         Text(app["appName"]?.toString() ?? "Unknown app",
                             style:
                                 const TextStyle(fontWeight: FontWeight.bold)),
-                        if (app["sharedUid"] != true)
-                          Text(app["packageName"]?.toString() ?? "",
-                              style: const TextStyle(color: Colors.grey, fontSize: 11)),
+                        Text(app["packageName"]?.toString() ?? "",
+                            style: const TextStyle(color: Colors.grey, fontSize: 11)),
+                        if (app["sharedUid"] == true)
+                          Text('Usage is combined with ${app["sharedUidPackages"] ?? 2} packages sharing this Android UID.',
+                            style: const TextStyle(color: Colors.orangeAccent, fontSize: 11)),
                         const SizedBox(height: 5),
                         _row("Download", _formatBytes(app["rxBytes"])),
                         _row("Upload", _formatBytes(app["txBytes"])),
                         _row("Total", _formatBytes(app["totalBytes"])),
                         const SizedBox(height: 8),
-                        if (app["sharedUid"] != true)
-                          Align(
-                            alignment: Alignment.centerRight,
-                            child: OutlinedButton(
-                              onPressed: guardianBusy
-                                  ? null
-                                  : () => _toggleAppBlock(app["packageName"]?.toString() ?? ""),
-                              child: Text(
-                                blockedPackages.contains(app["packageName"]?.toString())
-                                    ? "Unblock this app"
-                                    : "Block this app",
-                              ),
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: OutlinedButton(
+                            onPressed: guardianBusy
+                                ? null
+                                : () => _toggleAppBlock(app["packageName"]?.toString() ?? ""),
+                            child: Text(
+                              blockedPackages.contains(app["packageName"]?.toString())
+                                  ? "Unblock this app"
+                                  : "Block this app",
                             ),
                           ),
+                        ),
                       ])),
           ],
         ),
