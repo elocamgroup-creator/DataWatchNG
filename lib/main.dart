@@ -1062,198 +1062,83 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         ),
       );
 
-  Widget _dashboard() => Column(
-        children: [
-          _card(
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Detected Network • $network',
-                  style: const TextStyle(color: Colors.grey, fontSize: 12),
-                ),
-                Text("Data SIM • $dataSim",
-                    style: const TextStyle(color: Colors.grey, fontSize: 12)),
-                Text("Active SIMs • $simCount",
-                    style: const TextStyle(color: Colors.grey, fontSize: 12)),
-                Text("Signal • $signalStatus",
-                    style: const TextStyle(color: Colors.grey, fontSize: 12)),
-                const SizedBox(height: 8),
-                _row('Available airtime', balanceMode == 'Automatic' ? airtimeBalanceDisplay : (airtimeBalanceConfigured ? '₦${(voicePerSecond > 0 ? _estimatedAirtimeRemaining : startingAirtimeBalance).toStringAsFixed(2)} (manual estimate)' : 'Not entered')),
-                _row('Available data', balanceMode == 'Automatic' ? dataBalanceDisplay : (double.tryParse(dataBalanceController.text) != null && (double.tryParse(dataBalanceController.text) ?? 0) > 0 ? '${dataBalanceController.text} MB (manual)' : 'Not entered')),
-                if (balanceMode == 'Automatic')
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: TextButton.icon(
-                      onPressed: balanceLoading ? null : _refreshBalances,
-                      icon: const Icon(Icons.refresh),
-                      label: const Text('Refresh balances'),
-                    ),
-                  ),
-                const SizedBox(height: 12),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          trafficAvailable
-                              ? _formatRate(currentSpeed)
-                              : 'Waiting for data',
-                          style: const TextStyle(
-                              fontSize: 32, fontWeight: FontWeight.w900),
-                        ),
-                        const Text('Combined mobile download + upload',
-                            style: TextStyle(color: Colors.grey, fontSize: 12)),
-                      ],
-                    ),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: [
-                        Text(
-                          secPerMB > 0
-                              ? '${secPerMB.toStringAsFixed(1)}s / MB'
-                              : '--',
-                          style: const TextStyle(
-                            color: Color(0xFF16C7B5),
-                            fontWeight: FontWeight.bold,
-                            fontSize: 17,
-                          ),
-                        ),
-                        const Text('Estimated time for 1 MB',
-                            style: TextStyle(color: Colors.grey, fontSize: 12)),
-                      ],
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                if (bundleConfigured)
-                  LinearProgressIndicator(
-                    value: (totalMB / bundleSizeMB).clamp(0.0, 1.0).toDouble(),
-                    backgroundColor: const Color(0xFF22302A),
-                    color: const Color(0xFF16C7B5),
-                  )
-                else
-                  const Text(
-                    'Bundle progress unavailable — enter your actual bundle size in Settings.',
-                    style: TextStyle(color: Colors.grey, fontSize: 12),
-                  ),
-                const SizedBox(height: 10),
-                Text(
-                  trafficAvailable && currentSpeed > 0
-                      ? 'At the current speed, 1 MB takes about ${secPerMB.toStringAsFixed(1)} seconds.'
-                      : 'Time per MB appears when mobile data is moving.',
-                  style: const TextStyle(color: Colors.grey, fontSize: 12),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  'Session traffic: ${totalMB.toStringAsFixed(2)} MB in ${elapsedSec}s',
-                  style: const TextStyle(color: Colors.grey),
-                ),
-                Text(
-                  bundlePrice > 0
-                      ? 'Estimated session cost: ₦${totalCost.toStringAsFixed(2)}'
-                      : 'Set bundle price to estimate data cost',
-                  style: const TextStyle(
-                    color: Color(0xFFFFAB00),
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: GridView.count(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              crossAxisCount: 2,
-              crossAxisSpacing: 10,
-              mainAxisSpacing: 10,
-              childAspectRatio: 1.8,
-              children: [
-                _mini('Download', _formatRate(downloadMBs)),
-                _mini('Upload', _formatRate(uploadMBs)),
-                _mini(
-                    'Cost / sec',
-                    bundlePrice > 0
-                        ? '₦${costPerSec.toStringAsFixed(4)}'
-                        : '--'),
-                _mini(
-                    'Bundle',
-                    bundleConfigured
-                        ? '${(bundleSizeMB / 1024).toStringAsFixed(1)} GB'
-                        : 'Not configured'),
-              ],
-            ),
-          ),
-          _card(
-            Column(
-              children: [
-                OutlinedButton.icon(
-                  onPressed: _resetSession,
-                  icon: const Icon(Icons.refresh),
-                  label: const Text('Reset session counters'),
-                  style: OutlinedButton.styleFrom(minimumSize: const Size(double.infinity, 44)),
-                ),
-                const SizedBox(height: 8),
-                ElevatedButton(
-                  onPressed: () {
-                    setState(() {
-                      monitoring = !monitoring;
-                      _lastRx = null;
-                      _lastTx = null;
-                      downloadMBs = 0;
-                      uploadMBs = 0;
-                    });
-                    _setBackgroundService(monitoring);
-                  },
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF16C7B5),
-                    foregroundColor: Colors.black,
-                    minimumSize: const Size(double.infinity, 48),
-                  ),
-                  child: Text(monitoring
-                      ? '⏸ Pause Monitoring'
-                      : '▶ Resume Monitoring'),
-                ),
-              ],
-            ),
-          ),
-          const SponsoredBusinessFeed(),
-        ],
-      );
+  Widget _dashboard() => Column(children: [
+    Container(margin: const EdgeInsets.all(12), padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(gradient: const LinearGradient(colors: [Color(0xFF123B50), Color(0xFF17213A)], begin: Alignment.topLeft, end: Alignment.bottomRight), borderRadius: BorderRadius.circular(20), border: Border.all(color: const Color(0xFF287D83))),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [const Icon(Icons.cell_tower_rounded, color: Color(0xFF55E0D0)), const SizedBox(width: 8), const Text('NETWORK OVERVIEW', style: TextStyle(color: Color(0xFF9EDBD7), fontSize: 11, fontWeight: FontWeight.bold, letterSpacing: 1)), const Spacer(), Text(network, style: const TextStyle(color: Color(0xFF65E6D7), fontWeight: FontWeight.bold))]),
+        const SizedBox(height: 10), Text(dataSim, style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.bold)),
+        Text('Signal: $signalStatus  •  Active SIMs: $simCount', style: const TextStyle(color: Colors.white60, fontSize: 12)),
+        const Divider(color: Color(0xFF365267), height: 24), const Text('CURRENT MOBILE SPEED', style: TextStyle(color: Colors.white54, fontSize: 10, letterSpacing: 1)),
+        const SizedBox(height: 4), Text(trafficAvailable ? _formatRate(currentSpeed) : 'Waiting…', style: const TextStyle(color: Colors.white, fontSize: 34, fontWeight: FontWeight.w800)),
+        const Text('Combined download and upload', style: TextStyle(color: Colors.white60, fontSize: 11)),
+      ])),
+    Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: Row(children: [
+      Expanded(child: _dashboardMetric('DOWNLOAD', _formatRate(downloadMBs), Icons.south_west_rounded, const Color(0xFF55C8FF))), const SizedBox(width: 10),
+      Expanded(child: _dashboardMetric('UPLOAD', _formatRate(uploadMBs), Icons.north_east_rounded, const Color(0xFFB69CFF))),
+    ])),
+    Padding(padding: const EdgeInsets.fromLTRB(12, 10, 12, 0), child: Row(children: [
+      Expanded(child: _dashboardMetric('SESSION DATA', '${totalMB.toStringAsFixed(2)} MB', Icons.data_usage_rounded, const Color(0xFF55E0D0))), const SizedBox(width: 10),
+      Expanded(child: _dashboardMetric('TIME PER MB', secPerMB > 0 ? '${secPerMB.toStringAsFixed(1)} sec' : '--', Icons.timer_outlined, const Color(0xFFFFC857))),
+    ])),
+    _card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const Text('BUNDLE USAGE', style: TextStyle(color: Colors.white60, fontSize: 11, fontWeight: FontWeight.bold, letterSpacing: 1)), const SizedBox(height: 10),
+      Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+        Text(bundleConfigured ? '${(totalMB / bundleSizeMB * 100).clamp(0, 100).toStringAsFixed(1)}% used' : 'Bundle not configured', style: const TextStyle(fontWeight: FontWeight.bold)),
+        Text(bundleConfigured ? '${(bundleSizeMB / 1024).toStringAsFixed(1)} GB' : 'Settings', style: const TextStyle(color: Color(0xFF55E0D0), fontWeight: FontWeight.bold)),
+      ]),
+      const SizedBox(height: 8), ClipRRect(borderRadius: BorderRadius.circular(8), child: LinearProgressIndicator(minHeight: 9, value: bundleConfigured ? (totalMB / bundleSizeMB).clamp(0.0, 1.0).toDouble() : 0, backgroundColor: const Color(0xFF29384B), color: const Color(0xFF16C7B5))),
+      const SizedBox(height: 10), Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+        const Text('Estimated session cost', style: TextStyle(color: Colors.white60, fontSize: 12)),
+        Text(bundlePrice > 0 && bundleConfigured ? '₦${totalCost.toStringAsFixed(2)}' : 'Set bundle in Settings', style: const TextStyle(color: Color(0xFFFFC857), fontWeight: FontWeight.bold)),
+      ]),
+      if (balanceMode == 'Automatic') ...[const Divider(height: 22), _row('Airtime balance', airtimeBalanceDisplay), _row('Data balance', dataBalanceDisplay), Align(alignment: Alignment.centerRight, child: TextButton.icon(onPressed: balanceLoading ? null : _refreshBalances, icon: const Icon(Icons.refresh, size: 16), label: const Text('Refresh balances')))],
+    ])),
+    _card(Column(children: [
+      Row(children: [const Icon(Icons.monitor_heart_outlined, color: Color(0xFF55E0D0)), const SizedBox(width: 8), const Expanded(child: Text('Monitoring controls', style: TextStyle(fontWeight: FontWeight.bold))), Text(monitoring ? 'ACTIVE' : 'PAUSED', style: TextStyle(color: monitoring ? const Color(0xFF55E0D0) : Colors.orangeAccent, fontSize: 11, fontWeight: FontWeight.bold))]),
+      const SizedBox(height: 10), OutlinedButton.icon(onPressed: _resetSession, icon: const Icon(Icons.refresh), label: const Text('Reset session'), style: OutlinedButton.styleFrom(minimumSize: const Size(double.infinity, 44), foregroundColor: const Color(0xFF65E6D7), side: const BorderSide(color: Color(0xFF287D83)))),
+      const SizedBox(height: 8), ElevatedButton.icon(onPressed: () { setState(() { monitoring = !monitoring; _lastRx = null; _lastTx = null; downloadMBs = 0; uploadMBs = 0; }); _setBackgroundService(monitoring); }, icon: Icon(monitoring ? Icons.pause_rounded : Icons.play_arrow_rounded), label: Text(monitoring ? 'Pause monitoring' : 'Resume monitoring'), style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF16C7B5), foregroundColor: const Color(0xFF07131D), minimumSize: const Size(double.infinity, 48))),
+    ])),
+    const SponsoredBusinessFeed(),
+  ]);
 
-  Widget _live() => _card(
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('Live Data Monitor',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
-            const SizedBox(height: 12),
-            _row('Download speed', _formatRate(downloadMBs)),
-            _row('Upload speed', _formatRate(uploadMBs)),
-            const Divider(),
-            _row('Session traffic', '${totalMB.toStringAsFixed(2)} MB'),
-            _row('Bundle cost per MB', bundlePrice > 0 && bundleSizeMB > 0 ? '₦${costPerMB.toStringAsFixed(4)}' : 'Configure bundle price and size'),
-            _row('PAYG rate per MB', paygDataRatePerMB > 0 ? '₦${paygDataRatePerMB.toStringAsFixed(2)}' : 'Not configured'),
-            _row('Estimated session data cost', bundlePrice > 0 && bundleSizeMB > 0 ? '₦${totalCost.toStringAsFixed(2)}' : 'Unavailable — tariff not configured'),
-            _row("Background total since monitoring started",
-                "${backgroundReceivedMB.toStringAsFixed(2)} MB received, ${backgroundSentMB.toStringAsFixed(2)} MB sent"),
-            _row('Monitoring time', '${elapsedSec}s'),
-            _row('Estimated time for 1 MB',
-                secPerMB > 0 ? '${secPerMB.toStringAsFixed(1)} seconds' : 'Waiting for data'),
-            const SizedBox(height: 8),
-            Text(
-              trafficAvailable
-                  ? 'Using Android mobile traffic counters.'
-                  : 'Mobile traffic counters are unavailable on this device.',
-              style: const TextStyle(color: Colors.grey, fontSize: 12),
-            ),
-          ],
-        ),
-      );
+  Widget _dashboardMetric(String label, String value, IconData icon, Color accent) => Container(
+    padding: const EdgeInsets.all(14), decoration: BoxDecoration(color: const Color(0xFF151F30), borderRadius: BorderRadius.circular(16), border: Border.all(color: accent.withValues(alpha: 0.28))),
+    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Row(children: [Icon(icon, color: accent, size: 17), const SizedBox(width: 6), Expanded(child: Text(label, style: const TextStyle(color: Colors.white54, fontSize: 9, fontWeight: FontWeight.bold, letterSpacing: 0.7), overflow: TextOverflow.ellipsis))]),
+      const SizedBox(height: 8), Text(value, style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold), maxLines: 1, overflow: TextOverflow.ellipsis),
+    ]),
+  );
+
+  Widget _live() {
+    Widget metric(String label, String value, IconData icon, Color accent) => Expanded(child: Container(
+      padding: const EdgeInsets.all(13), decoration: BoxDecoration(color: const Color(0xFF111D2D), borderRadius: BorderRadius.circular(14), border: Border.all(color: accent.withValues(alpha: 0.25))),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Icon(icon, color: accent, size: 19), const SizedBox(height: 8), Text(value, style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.bold), maxLines: 1, overflow: TextOverflow.ellipsis),
+        const SizedBox(height: 3), Text(label, style: const TextStyle(color: Colors.white54, fontSize: 10)),
+      ]),
+    ));
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Container(margin: const EdgeInsets.all(12), padding: const EdgeInsets.all(18), decoration: BoxDecoration(gradient: const LinearGradient(colors: [Color(0xFF123B50), Color(0xFF17213A)], begin: Alignment.topLeft, end: Alignment.bottomRight), borderRadius: BorderRadius.circular(20), border: Border.all(color: const Color(0xFF287D83))),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [const Icon(Icons.speed_rounded, color: Color(0xFF55E0D0)), const SizedBox(width: 8), const Text('LIVE MONITOR', style: TextStyle(color: Color(0xFF9EDBD7), fontSize: 11, fontWeight: FontWeight.bold, letterSpacing: 1)), const Spacer(), Text(trafficAvailable ? 'LIVE' : 'WAITING', style: TextStyle(color: trafficAvailable ? const Color(0xFF65E6D7) : Colors.orangeAccent, fontSize: 10, fontWeight: FontWeight.bold))]),
+          const SizedBox(height: 16), Text(trafficAvailable ? _formatRate(currentSpeed) : 'Waiting for traffic', style: const TextStyle(color: Colors.white, fontSize: 34, fontWeight: FontWeight.w800)),
+          const Text('Combined mobile data speed', style: TextStyle(color: Colors.white60, fontSize: 12)),
+        ])),
+      Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: Row(children: [
+        metric('DOWNLOAD', _formatRate(downloadMBs), Icons.south_west_rounded, const Color(0xFF55C8FF)), const SizedBox(width: 9),
+        metric('UPLOAD', _formatRate(uploadMBs), Icons.north_east_rounded, const Color(0xFFB69CFF)),
+      ])),
+      _card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Text('SESSION SUMMARY', style: TextStyle(color: Colors.white60, fontSize: 11, fontWeight: FontWeight.bold, letterSpacing: 0.9)), const SizedBox(height: 8),
+        _row('Data transferred', '${totalMB.toStringAsFixed(2)} MB'),
+        _row('Estimated data cost', bundlePrice > 0 && bundleSizeMB > 0 ? '₦${totalCost.toStringAsFixed(2)}' : 'Not configured'),
+        _row('Monitoring duration', _duration(elapsedSec)),
+        _row('Time per MB', secPerMB > 0 ? '${secPerMB.toStringAsFixed(1)} seconds' : 'Waiting for data'),
+      ])),
+      Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 14), child: Text(trafficAvailable ? 'Based on Android mobile traffic counters.' : 'Mobile traffic counters are unavailable on this device.', style: const TextStyle(color: Colors.white38, fontSize: 11), textAlign: TextAlign.center)),
+    ]);
+  }
 
   Future<void> _loadBackgroundUsage() async {
     if (backgroundUsageLoading) return;
