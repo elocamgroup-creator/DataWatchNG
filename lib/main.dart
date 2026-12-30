@@ -637,19 +637,33 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           final txDiff = tx >= _lastTx! ? tx - _lastTx! : 0;
           final rxMB = rxDiff / (1024 * 1024);
           final txMB = txDiff / (1024 * 1024);
-          setState(() {
-            downloadMBs = rxMB / intervalSeconds;
-            uploadMBs = txMB / intervalSeconds;
-            totalMB += rxMB + txMB;
-            elapsedSec += intervalSeconds.round();
+          final nextDownload = rxMB / intervalSeconds;
+          final nextUpload = txMB / intervalSeconds;
+          totalMB += rxMB + txMB;
+          elapsedSec += intervalSeconds.round();
+          if (mounted && (_tab == 0 || _tab == 1 || _tab == 3)) {
+            setState(() {
+              downloadMBs = nextDownload;
+              uploadMBs = nextUpload;
+              trafficAvailable = true;
+            });
+          } else {
+            downloadMBs = nextDownload;
+            uploadMBs = nextUpload;
             trafficAvailable = true;
-          });
-        } else if (mounted) {
-          setState(() {
+          }
+        } else {
+          if (mounted && (_tab == 0 || _tab == 1 || _tab == 3)) {
+            setState(() {
+              downloadMBs = 0;
+              uploadMBs = 0;
+              trafficAvailable = true;
+            });
+          } else {
             downloadMBs = 0;
             uploadMBs = 0;
             trafficAvailable = true;
-          });
+          }
         }
         _lastRx = rx;
         _lastTx = tx;
@@ -769,7 +783,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _callTimer?.cancel();
     _callTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted && callActive) {
-        setState(() => callSecs++);
+        callSecs++;
+        // Avoid rebuilding the entire app every second when the Call tab is hidden.
+        if (_tab == 3) setState(() {});
       }
     });
   }
