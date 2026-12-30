@@ -1364,8 +1364,30 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _refreshAppUsage() async {
-    // Refresh readings without resetting the historical measurement baseline.
-    await _loadPerAppUsage();
+    if (!mounted || appUsageLoading) return;
+    setState(() {
+      appUsageLoading = true;
+      appUsageError = null;
+    });
+    try {
+      // Start a fresh measurement period whenever the user taps Refresh.
+      await platform.invokeMethod('resetAppUsageBaseline');
+      if (!mounted) return;
+      setState(() => appUsageLoading = false);
+      await _loadPerAppUsage();
+    } on PlatformException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        appUsageLoading = false;
+        appUsageError = e.message ?? 'Unable to reset the app usage period.';
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        appUsageLoading = false;
+        appUsageError = 'Unable to reset the app usage period.';
+      });
+    }
   }
 
   Future<void> _loadPerAppUsage() async {
@@ -1388,12 +1410,24 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       }
       final raw = result["apps"];
       final usageGranted = result["usageAvailable"] != false;
+      final sortedApps = raw is List
+          ? raw.whereType<Map>()
+              .map((item) => Map<String, dynamic>.from(item))
+              .toList()
+          : <Map<String, dynamic>>[];
+      // Alphabetical app names first; names beginning with digits go last.
+      sortedApps.sort((a, b) {
+        final nameA = (a['appName']?.toString() ?? '').trim();
+        final nameB = (b['appName']?.toString() ?? '').trim();
+        final numericA = RegExp(r'^\\d').hasMatch(nameA);
+        final numericB = RegExp(r'^\\d').hasMatch(nameB);
+        if (numericA != numericB) return numericA ? 1 : -1;
+        return nameA.toLowerCase().compareTo(nameB.toLowerCase());
+      });
       setState(() {
         // Keep the installed-app inventory visible so block/unblock still works
         // even when Android Usage Access has not been granted.
-        appUsage = raw is List
-            ? raw.whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList()
-            : [];
+        appUsage = sortedApps;
         appUsageError = usageGranted
             ? null
             : (result["reason"]?.toString() ?? "USAGE_ACCESS_REQUIRED");
