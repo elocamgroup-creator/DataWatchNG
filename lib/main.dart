@@ -1578,7 +1578,20 @@ class _HomeScreenState extends State<HomeScreen> {
         );
       }
     } on PlatformException catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message ?? 'Could not retrieve airtime balance.')));
+      if (e.code == 'SMS_PERMISSION_REQUIRED') {
+        try {
+          await platform.invokeMethod<bool>('requestBalanceSmsPermission');
+          if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Allow SMS access if prompted. DataWatchNG checks only recent messages that look like airtime balance replies. Tap Check Airtime again after permission is granted.')),
+          );
+        } catch (_) {
+          if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('SMS permission could not be requested. You can still try the USSD balance check.')),
+          );
+        }
+      } else if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message ?? 'Could not retrieve airtime balance.')));
+      }
     } finally { if (mounted) setState(() => balanceLoading = false); }
   }
 
