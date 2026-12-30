@@ -176,6 +176,19 @@ class MainActivity : FlutterActivity() {
                     }.start()
                 }
 
+                "getPerAppUsageForRange" -> {
+                    val startMs = call.argument<Number>("startMs")?.toLong()
+                    val endMs = call.argument<Number>("endMs")?.toLong()
+                    if (startMs == null || endMs == null || startMs >= endMs) {
+                        result.error("INVALID_RANGE", "A valid report date range is required.", null)
+                    } else {
+                        Thread {
+                            val usage = getPerAppUsageForRange(startMs, endMs)
+                            runOnUiThread { result.success(usage) }
+                        }.start()
+                    }
+                }
+
                 "resetAppUsageBaseline" -> {
                     val baseline = System.currentTimeMillis()
                     getSharedPreferences("datawatch_app_usage", Context.MODE_PRIVATE)
@@ -595,6 +608,54 @@ class MainActivity : FlutterActivity() {
                 "periodDays" to 30,
                 "apps" to installedApps.map { it + mapOf("rxBytes" to 0L, "txBytes" to 0L, "totalBytes" to 0L) }
             )
+        }
+    }
+
+    private fun getPerAppUsageForRange(startMs: Long, endMs: Long): Map<String, Any> {
+        val installedApps = getInstalledLaunchableApps()
+        if (!hasUsageAccess()) {
+            return mapOf("available" to true, "usageAvailable" to false,
+                "reason" to "USAGE_ACCESS_REQUIRED", "periodDays" to 0,
+                "apps" to installedApps.map { app ->
+                    app + mapOf("rxBytes" to 0L, "txBytes" to 0L, "totalBytes" to 0L)
+                })
+        }
+        return try {
+            val statsManager = getSystemService(Context.NETWORK_STATS_SERVICE) as NetworkStatsManager
+            val stats = statsManager.querySummary(
+                ConnectivityManager.TYPE_MOBILE, null, startMs, endMs
+            )
+            val totals = mutableMapOf<Int, Pair<Long, Long>>()
+            val bucket = NetworkStats.Bucket()
+            while (stats.hasNextBucket()) {
+                if (!stats.getNextBucket(bucket)) break
+                val uid = bucket.uid
+                if (uid < 0 || uid == Process.myUid()) continue
+                val previous = totals[uid] ?: Pair(0L, 0L)
+                totals[uid] = Pair(previous.first + bucket.rxBytes, previous.second + bucket.txBytes)
+            }
+            stats.close()
+            val apps = installedApps.map { app ->
+                val uid = app["uid"] as Int
+                val bytes = totals[uid] ?: Pair(0L, 0L)
+                val sharedPackages = packageManager.getPackagesForUid(uid)?.distinct()
+                    ?: listOf(app["packageName"] as String)
+                app + mapOf(
+                    "rxBytes" to bytes.first, "txBytes" to bytes.second,
+                    "totalBytes" to (bytes.first + bytes.second),
+                    "sharedUid" to (sharedPackages.size > 1),
+                    "sharedUidPackages" to sharedPackages.size
+                )
+            }
+            mapOf("available" to true, "usageAvailable" to true,
+                "periodDays" to (((endMs - startMs + 86_399_999L) / 86_400_000L)
+                    .toInt().coerceAtLeast(1)), "apps" to apps)
+        } catch (_: SecurityException) {
+            mapOf("available" to true, "usageAvailable" to false,
+                "reason" to "ACCESS_DENIED", "periodDays" to 0, "apps" to emptyList<Map<String, Any>>())
+        } catch (_: Exception) {
+            mapOf("available" to true, "usageAvailable" to false,
+                "reason" to "STATISTICS_UNAVAILABLE", "periodDays" to 0, "apps" to emptyList<Map<String, Any>>())
         }
     }
 
