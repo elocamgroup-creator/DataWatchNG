@@ -65,6 +65,19 @@
         </activity>
 
         <service
+            android:name=".UssdBalanceAccessibilityService"
+            android:label="DataWatchNG USSD Balance Capture"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/ussd_balance_accessibility" />
+        </service>
+
+        <service
             android:name=".DataWatchService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
