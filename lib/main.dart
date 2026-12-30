@@ -291,6 +291,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   String callStatus = 'Waiting for phone permission';
   int callSecs = 0;
   bool callActive = false;
+  String _activeCallType = 'outgoing';
 
   DateTime? _callStartTime;
   DateTime? _ringingAt;
@@ -714,29 +715,32 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           callStatus = 'Incoming call ringing';
         });
       } else if (state == 'OFFHOOK') {
-        if (_callWasRinging && !callActive) {
+        if (!callActive) {
+          final incoming = _callWasRinging;
           setState(() {
+            _activeCallType = incoming ? 'incoming' : 'outgoing';
             callSecs = 0;
             _callStartTime = DateTime.now();
-            _callRateAtStart = voicePerSecond > 0 ? voicePerSecond : null;
+            _callRateAtStart = incoming || voicePerSecond <= 0 ? null : voicePerSecond;
             callActive = true;
-            callStatus = 'Incoming call answered';
+            callStatus = incoming ? 'Incoming call active' : 'Outgoing call active';
             _startCallTimer();
-          });
-        } else if (!callActive && _outgoingAttemptAt == null) {
-          setState(() {
-            _outgoingAttemptAt = DateTime.now();
-            callSecs = 0;
-            callStatus = 'Outgoing call connecting — waiting for answer confirmation';
           });
         }
       } else if (state == 'IDLE') {
         if (callActive) {
-          _recordCallReport(callType: 'incoming');
+          final type = _activeCallType;
+          final start = _callStartTime;
+          final fallbackDuration = callSecs;
+          _callTimer?.cancel();
+          if (type == 'outgoing') {
+            _finishOutgoingCall(start, fallbackDuration);
+          } else {
+            _recordCallReport(callType: 'incoming', startAt: start,
+              durationSecs: fallbackDuration);
+          }
         } else if (_callWasRinging) {
           _recordCallReport(callType: 'missed', startAt: _ringingAt, durationSecs: 0);
-        } else if (_outgoingAttemptAt != null) {
-          _recordCallReport(callType: 'outgoing', startAt: _outgoingAttemptAt);
         }
         setState(() {
           callActive = false;
@@ -755,6 +759,26 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     platform.invokeMethod('requestPhonePermission').catchError((_) => false);
   }
 
+  Future<void> _finishOutgoingCall(DateTime? startedAt, int fallbackDuration) async {
+    if (startedAt == null) return;
+    int duration = fallbackDuration;
+    try {
+      // Android's call log is the authoritative duration (connected seconds),
+      // unlike OFFHOOK-to-IDLE which can include unanswered ringing time.
+      await Future.delayed(const Duration(milliseconds: 700));
+      final details = await platform.invokeMapMethod<dynamic, dynamic>(
+        'getLatestOutgoingCall',
+        {'after': startedAt.millisecondsSinceEpoch - 5000},
+      );
+      final logged = (details?['durationSecs'] as num?)?.toInt();
+      if (logged != null && logged >= 0) duration = logged;
+    } catch (_) {
+      // Keep the locally measured duration if call-log permission is unavailable.
+    }
+    await _recordCallReport(callType: 'outgoing', startAt: startedAt,
+      durationSecs: duration);
+  }
+
   Future<void> _recordCallReport({
     required String callType,
     DateTime? startAt,
@@ -771,9 +795,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       'callType': callType,
       'durationSecs': duration,
       'durationVerified': duration != null,
-      'costNGN': duration != null && duration > 0 && rate > 0
-          ? duration * rate
-          : null,
+      'costNGN': callType == 'outgoing' && duration != null &&
+              duration > 0 && rate > 0 ? duration * rate : null,
     });
     if (callReports.length > 500) callReports.removeLast();
     await _saveReports();
@@ -826,7 +849,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   double get _activeCallCost {
     final baseline = airtimeBalanceSetAt;
     final startedAt = _callStartTime;
-    if (!callActive || baseline == null || startedAt == null ||
+    if (!callActive || _activeCallType != 'outgoing' ||
+        baseline == null || startedAt == null ||
         startedAt.isBefore(baseline)) return 0;
     final rate = _callRateAtStart ?? voicePerSecond;
     return rate > 0 ? callSecs * rate : 0;
@@ -838,7 +862,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     return callReports.fold<double>(0, (sum, report) {
       final start = DateTime.tryParse(report['startAt']?.toString() ?? '');
       final cost = report['costNGN'] as num?;
-      return start != null && !start.isBefore(baseline) && cost != null
+      return report['callType'] == 'outgoing' &&
+          start != null && !start.isBefore(baseline) && cost != null
           ? sum + cost.toDouble()
           : sum;
     });
@@ -1723,7 +1748,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   Widget _call() {
     final activeRate = _callRateAtStart ?? voicePerSecond;
-    final cost = activeRate > 0 ? callSecs * activeRate : null;
+    final cost = callActive && _activeCallType == 'outgoing' && activeRate > 0
+        ? callSecs * activeRate : null;
     final activeColor = callActive ? const Color(0xFF16C7B5) : const Color(0xFF8B9AAF);
     final statusLabel = callStatus;
     final recent = callReports.take(5).toList();
