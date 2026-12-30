@@ -438,12 +438,36 @@ class MainActivity : FlutterActivity() {
         return mode == AppOpsManager.MODE_ALLOWED
     }
 
+    private fun getInstalledLaunchableApps(): List<Map<String, Any>> {
+        val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val resolved = packageManager.queryIntentActivities(launcherIntent, 0)
+        return resolved.mapNotNull { item ->
+            val appInfo = item.activityInfo?.applicationInfo ?: return@mapNotNull null
+            val pkg = appInfo.packageName ?: return@mapNotNull null
+            if (pkg == packageName) return@mapNotNull null
+            val label = packageManager.getApplicationLabel(appInfo).toString()
+            mapOf(
+                "uid" to appInfo.uid,
+                "packageName" to pkg,
+                "appName" to label,
+                "sharedUid" to ((packageManager.getPackagesForUid(appInfo.uid)?.distinct()?.size ?: 0) > 1)
+            )
+        }.distinctBy { it["packageName"] as String }
+            .sortedBy { (it["appName"] as String).lowercase() }
+    }
+
     private fun getPerAppUsage(): Map<String, Any> {
+        val installedApps = getInstalledLaunchableApps()
         if (!hasUsageAccess()) {
             return mapOf(
-                "available" to false,
+                "available" to true,
+                "usageAvailable" to false,
                 "reason" to "USAGE_ACCESS_REQUIRED",
-                "apps" to emptyList<Map<String, Any>>()
+                "periodDays" to 30,
+                "apps" to installedApps.map { app ->
+                    app + mapOf("rxBytes" to 0L, "txBytes" to 0L, "totalBytes" to 0L,
+                        "sharedUidPackages" to (packageManager.getPackagesForUid(app["uid"] as Int)?.distinct()?.size ?: 1))
+                }
             )
         }
 
@@ -461,83 +485,53 @@ class MainActivity : FlutterActivity() {
             val start = baseline.coerceIn(end - (30L * 24 * 60 * 60 * 1000), end)
 
             val stats = statsManager.querySummary(
-                ConnectivityManager.TYPE_MOBILE,
-                null,
-                start,
-                end
+                ConnectivityManager.TYPE_MOBILE, null, start, end
             )
-
             val totals = mutableMapOf<Int, Pair<Long, Long>>()
             val bucket = NetworkStats.Bucket()
-
             while (stats.hasNextBucket()) {
                 if (!stats.getNextBucket(bucket)) break
-                // NetworkStats uses coarse time buckets. Ignore any bucket that
-                // began before the user's reset so old bytes cannot reappear.
                 if (bucket.startTimeStamp < baseline) continue
-
                 val uid = bucket.uid
                 if (uid < 0 || uid == Process.myUid()) continue
-
                 val previous = totals[uid] ?: Pair(0L, 0L)
-                totals[uid] = Pair(
-                    previous.first + bucket.rxBytes,
-                    previous.second + bucket.txBytes
-                )
+                totals[uid] = Pair(previous.first + bucket.rxBytes, previous.second + bucket.txBytes)
             }
-
             stats.close()
 
-            val apps = totals.mapNotNull { (uid, bytes) ->
-                val packages = packageManager.getPackagesForUid(uid)
-                    ?.distinct() ?: return@mapNotNull null
-                if (packages.isEmpty()) return@mapNotNull null
-
-                val total = bytes.first + bytes.second
-                if (total <= 0) return@mapNotNull null
-
-                val shared = packages.size > 1
-                val packageNameForApp = packages.first()
-                val appName = if (shared) {
-                    "Shared UID (${packages.size} apps)"
-                } else {
-                    val appInfo = try {
-                        packageManager.getApplicationInfo(packageNameForApp, 0)
-                    } catch (_: Exception) {
-                        null
-                    } ?: return@mapNotNull null
-                    packageManager.getApplicationLabel(appInfo).toString()
-                }
-
-                mapOf(
-                    "uid" to uid,
-                    "packageName" to if (shared) packages.joinToString(",") else packageNameForApp,
-                    "appName" to appName,
-                    "sharedUid" to shared,
+            val apps = installedApps.map { app ->
+                val uid = app["uid"] as Int
+                val bytes = totals[uid] ?: Pair(0L, 0L)
+                val sharedPackages = packageManager.getPackagesForUid(uid)?.distinct() ?: listOf(app["packageName"] as String)
+                app + mapOf(
                     "rxBytes" to bytes.first,
                     "txBytes" to bytes.second,
-                    "totalBytes" to total
+                    "totalBytes" to (bytes.first + bytes.second),
+                    "sharedUid" to (sharedPackages.size > 1),
+                    "sharedUidPackages" to sharedPackages.size
                 )
-            }.sortedByDescending {
-                (it["totalBytes"] as Long)
             }
-
             mapOf(
                 "available" to true,
+                "usageAvailable" to true,
                 "periodDays" to (((end - start + 86_399_999L) / 86_400_000L).toInt().coerceAtLeast(1)),
                 "apps" to apps
             )
         } catch (_: SecurityException) {
             mapOf(
-                "available" to false,
+                "available" to true,
+                "usageAvailable" to false,
                 "reason" to "ACCESS_DENIED",
-                "apps" to emptyList<Map<String, Any>>()
+                "periodDays" to 30,
+                "apps" to installedApps.map { it + mapOf("rxBytes" to 0L, "txBytes" to 0L, "totalBytes" to 0L) }
             )
         } catch (_: Exception) {
             mapOf(
-                "available" to false,
+                "available" to true,
+                "usageAvailable" to false,
                 "reason" to "STATISTICS_UNAVAILABLE",
-                "apps" to emptyList<Map<String, Any>>()
+                "periodDays" to 30,
+                "apps" to installedApps.map { it + mapOf("rxBytes" to 0L, "txBytes" to 0L, "totalBytes" to 0L) }
             )
         }
     }
