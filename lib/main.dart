@@ -304,6 +304,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   bool _callWasRinging = false;
   List<Map<String, dynamic>> dataReports = [];
   List<Map<String, dynamic>> callReports = [];
+  List<Map<String, dynamic>> appUsageReports = [];
 
   double bundlePrice = 0;
   double bundleSizeMB = 2048;
@@ -971,9 +972,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final loadedCalls = (p.getStringList('call_reports') ?? [])
         .map((e) => Map<String, dynamic>.from(jsonDecode(e) as Map))
         .toList();
+    final loadedAppUsage = (p.getStringList('app_usage_reports') ?? [])
+        .map((e) => Map<String, dynamic>.from(jsonDecode(e) as Map))
+        .toList();
     setState(() {
       dataReports = aggregatedData;
       callReports = loadedCalls;
+      appUsageReports = loadedAppUsage;
       reportsLoaded = true;
     });
     if (loadedData.length != aggregatedData.length ||
@@ -991,6 +996,42 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         'data_reports', dataReports.map((e) => jsonEncode(e)).toList());
     await p.setStringList(
         'call_reports', callReports.map((e) => jsonEncode(e)).toList());
+    await p.setStringList(
+        'app_usage_reports', appUsageReports.map((e) => jsonEncode(e)).toList());
+  }
+
+  Future<void> _saveAppUsageSnapshot() async {
+    if (appUsageError != null || appUsage.isEmpty) return;
+    final now = DateTime.now();
+    final key = _dayKey(now);
+    final ranked = appUsage.map((app) {
+      final rx = (app['rxBytes'] as num?)?.toInt() ?? 0;
+      final tx = (app['txBytes'] as num?)?.toInt() ?? 0;
+      return <String, dynamic>{
+        'appName': app['appName']?.toString() ?? app['packageName']?.toString() ?? 'Unknown app',
+        'packageName': app['packageName']?.toString() ?? '',
+        'totalBytes': rx + tx,
+        'rxBytes': rx,
+        'txBytes': tx,
+      };
+    }).where((app) => (app['totalBytes'] as int) > 0).toList()
+      ..sort((a, b) => (b['totalBytes'] as int).compareTo(a['totalBytes'] as int));
+    final snapshot = <String, dynamic>{
+      'periodKey': key,
+      'capturedAt': now.toIso8601String(),
+      'periodDays': appUsagePeriodDays,
+      'apps': ranked,
+    };
+    final index = appUsageReports.indexWhere((r) => r['periodKey'] == key);
+    if (index >= 0) {
+      appUsageReports[index] = snapshot;
+    } else {
+      appUsageReports.insert(0, snapshot);
+    }
+    if (appUsageReports.length > 365) appUsageReports.removeLast();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList(
+      'app_usage_reports', appUsageReports.map((e) => jsonEncode(e)).toList());
   }
 
   String _stamp(DateTime value) => value.toLocal().toString().substring(0, 19);
@@ -1396,6 +1437,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         appUsageUpdatedAt = DateTime.now();
         appUsageLoading = false;
       });
+      if (usageGranted) await _saveAppUsageSnapshot();
     } on PlatformException catch (e) {
       if (!mounted) return;
       setState(() {
@@ -2217,6 +2259,55 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
   }
 
+  Future<void> _downloadAppUsageReportsPdf() async {
+    final selected = _reportsForSelectedPeriod(appUsageReports);
+    final entries = <Map<String, dynamic>>[];
+    for (final snapshot in selected) {
+      final apps = snapshot['apps'];
+      if (apps is! List) continue;
+      for (final raw in apps) {
+        if (raw is! Map) continue;
+        final app = Map<String, dynamic>.from(raw);
+        final bytes = (app['totalBytes'] as num?)?.toDouble() ?? 0;
+        if (bytes <= 0) continue;
+        entries.add({
+          'date': snapshot['periodKey']?.toString() ?? '',
+          'name': app['appName']?.toString() ?? 'Unknown app',
+          'package': app['packageName']?.toString() ?? '',
+          'bytes': bytes,
+        });
+      }
+    }
+    entries.sort((a, b) => (b['bytes'] as double).compareTo(a['bytes'] as double));
+    final pdf = pw.Document();
+    final rows = entries.asMap().entries.map((entry) {
+      final app = entry.value;
+      return [
+        '${entry.key + 1}',
+        app['name'],
+        app['package'],
+        _formatBytes(app['bytes']),
+        app['date'],
+      ];
+    }).toList();
+    pdf.addPage(pw.MultiPage(build: (context) => [
+      pw.Header(level: 0, text: 'DataWatchNG - App Usage Ranking'),
+      pw.Paragraph(text: 'Period: $reportPeriod (${_dayKey(_reportStart(DateTime.now()))} to ${_dayKey(_reportEnd(DateTime.now()))})'),
+      pw.Paragraph(text: 'Apps are ranked by highest recorded mobile data consumption. Zero-usage apps are excluded.'),
+      pw.Paragraph(text: 'Generated: ${DateTime.now().toLocal()}'),
+      pw.TableHelper.fromTextArray(
+        headers: ['Rank', 'Application', 'Package', 'Consumed', 'Snapshot date'],
+        data: rows.isEmpty ? [['-', 'No non-zero app usage records', '-', '-', '-']] : rows,
+        headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold),
+        cellStyle: const pw.TextStyle(fontSize: 7),
+      ),
+    ]));
+    await Printing.layoutPdf(
+      name: 'DataWatchNG_App_Usage_Ranking',
+      onLayout: (format) async => pdf.save(),
+    );
+  }
+
   Future<void> _downloadCallReportsPdf() async {
     final pdf = pw.Document();
     final selectedCalls = _reportsForSelectedPeriod(callReports);
@@ -2313,6 +2404,27 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Widget _reports() {
     final selectedData = _reportsForSelectedPeriod(_aggregateDataReports(dataReports));
     final selectedCalls = _reportsForSelectedPeriod(callReports);
+    final selectedAppSnapshots = _reportsForSelectedPeriod(appUsageReports);
+    final appTotals = <String, Map<String, dynamic>>{};
+    for (final snapshot in selectedAppSnapshots) {
+      final apps = snapshot['apps'];
+      if (apps is! List) continue;
+      for (final raw in apps) {
+        if (raw is! Map) continue;
+        final app = Map<String, dynamic>.from(raw);
+        final bytes = (app['totalBytes'] as num?)?.toInt() ?? 0;
+        if (bytes <= 0) continue;
+        final packageName = app['packageName']?.toString() ?? app['appName']?.toString() ?? 'unknown';
+        final current = appTotals.putIfAbsent(packageName, () => {
+          'appName': app['appName']?.toString() ?? packageName,
+          'packageName': packageName,
+          'totalBytes': 0,
+        });
+        current['totalBytes'] = (current['totalBytes'] as int) + bytes;
+      }
+    }
+    final rankedApps = appTotals.values.toList()
+      ..sort((a, b) => (b['totalBytes'] as int).compareTo(a['totalBytes'] as int));
 
     double totalMB(List<Map<String, dynamic>> rows) => rows.fold(
         0.0, (sum, r) => sum + ((r['dataMB'] as num?)?.toDouble() ?? 0));
@@ -2411,6 +2523,47 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           style: const TextStyle(color: Colors.white54, fontSize: 11)),
       ])),
       _dataUsageReportList(),
+      _card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          const Expanded(child: Text('App usage ranking', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17))),
+          TextButton.icon(onPressed: _downloadAppUsageReportsPdf, icon: const Icon(Icons.picture_as_pdf), label: const Text('PDF')),
+        ]),
+        const Text('Highest mobile data consumption first • zero-usage apps excluded',
+            style: TextStyle(color: Colors.white60, fontSize: 11)),
+        const SizedBox(height: 12),
+        if (rankedApps.isEmpty)
+          const Text('No non-zero app usage snapshots are available for this period. Open App Usage and refresh it while Usage Access is enabled.',
+              style: TextStyle(color: Colors.white60, fontSize: 12))
+        else ...[
+          for (var i = 0; i < rankedApps.length; i++)
+            Builder(builder: (context) {
+              final app = rankedApps[i];
+              final bytes = (app['totalBytes'] as int).toDouble();
+              final maxBytes = (rankedApps.first['totalBytes'] as int).toDouble();
+              final ratio = maxBytes > 0 ? (bytes / maxBytes).clamp(0.0, 1.0) : 0.0;
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Row(children: [
+                    Container(
+                      width: 27, height: 27, alignment: Alignment.center,
+                      decoration: BoxDecoration(color: const Color(0xFF16C7B5).withOpacity(0.14), borderRadius: BorderRadius.circular(8)),
+                      child: Text('${i + 1}', style: const TextStyle(color: Color(0xFF16C7B5), fontWeight: FontWeight.bold, fontSize: 12)),
+                    ),
+                    const SizedBox(width: 9),
+                    Expanded(child: Text(app['appName'].toString(), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600))),
+                    Text(_formatBytes(bytes), style: const TextStyle(color: Color(0xFF16C7B5), fontWeight: FontWeight.bold)),
+                  ]),
+                  const SizedBox(height: 6),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: LinearProgressIndicator(value: ratio, minHeight: 6, backgroundColor: const Color(0xFF26364A), valueColor: const AlwaysStoppedAnimation<Color>(Color(0xFF16C7B5))),
+                  ),
+                ]),
+              );
+            }),
+        ],
+      ])),
       _card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
           const Expanded(child: Text('APP-BY-APP DATA USAGE', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16))),
