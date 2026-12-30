@@ -43,6 +43,16 @@ class MainActivity : FlutterActivity() {
         ).setMethodCallHandler { call, result ->
 
             when (call.method) {
+                "getTrafficSnapshot" -> {
+                    // Read both mobile counters in one platform-channel round trip.
+                    val rx = TrafficStats.getMobileRxBytes()
+                    val tx = TrafficStats.getMobileTxBytes()
+                    result.success(mapOf(
+                        "rxBytes" to if (rx < 0) -1L else rx,
+                        "txBytes" to if (tx < 0) -1L else tx
+                    ))
+                }
+
                 "getTotalRxBytes" -> {
                     val value = TrafficStats.getMobileRxBytes()
                     result.success(if (value < 0) -1L else value)
