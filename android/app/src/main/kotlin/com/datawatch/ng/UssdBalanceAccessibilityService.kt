@@ -13,7 +13,7 @@ class UssdBalanceAccessibilityService : AccessibilityService() {
         if (event == null) return
         val sourcePackage = event.packageName?.toString()?.lowercase() ?: return
         val allowedWindow = listOf(
-            "phone", "dialer", "telecom", "ussd", "telephony", "incallui", "systemui"
+            "phone", "dialer", "telecom", "ussd", "telephony", "incallui"
         ).any { sourcePackage.contains(it) }
         if (!allowedWindow) return
         if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
@@ -21,7 +21,7 @@ class UssdBalanceAccessibilityService : AccessibilityService() {
 
         val root = rootInActiveWindow ?: return
         val activeWindowPackage = root.packageName?.toString()?.lowercase() ?: return
-        if (!listOf("phone", "dialer", "telecom", "ussd", "telephony", "incallui", "systemui")
+        if (!listOf("phone", "dialer", "telecom", "ussd", "telephony", "incallui")
                 .any { activeWindowPackage.contains(it) }) return
         val pieces = mutableListOf<String>()
         collectVisibleText(root, pieces, 0)
