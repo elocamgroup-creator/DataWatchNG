@@ -1686,9 +1686,6 @@ class _HomeScreenState extends State<HomeScreen> {
                                 const TextStyle(fontWeight: FontWeight.bold)),
                         Text(app["packageName"]?.toString() ?? "",
                             style: const TextStyle(color: Colors.grey, fontSize: 11)),
-                        if (app["sharedUid"] == true)
-                          Text('Usage is combined with ${app["sharedUidPackages"] ?? 2} packages sharing this Android UID.',
-                            style: const TextStyle(color: Colors.orangeAccent, fontSize: 11)),
                         const SizedBox(height: 5),
                         _row("Download", _formatBytes(app["rxBytes"])),
                         _row("Upload", _formatBytes(app["txBytes"])),
