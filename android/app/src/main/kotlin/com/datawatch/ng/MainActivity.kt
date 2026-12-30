@@ -1,13 +1,10 @@
 package com.datawatch.ng
 
 import android.Manifest
-import android.content.ComponentName
 import android.app.AppOpsManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.database.Cursor
-import android.provider.Telephony
 import android.net.ConnectivityManager
 import android.app.usage.NetworkStats
 import android.app.usage.NetworkStatsManager
@@ -17,7 +14,6 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.Process
-import android.provider.Settings
 import android.telephony.PhoneStateListener
 import android.telephony.SignalStrength
 import android.telephony.SubscriptionManager
@@ -63,20 +59,6 @@ class MainActivity : FlutterActivity() {
                         result.success(true)
                     } else {
                         requestPermissions(arrayOf(Manifest.permission.CALL_PHONE), 1002)
-                        result.success(false)
-                    }
-                }
-
-                "openBalanceAccessibilitySettings" -> {
-                    startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-                    result.success(true)
-                }
-
-                "requestBalanceSmsPermission" -> {
-                    if (checkSelfPermission(Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED) {
-                        result.success(true)
-                    } else {
-                        requestPermissions(arrayOf(Manifest.permission.READ_SMS), 1003)
                         result.success(false)
                     }
                 }
@@ -296,39 +278,9 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private fun readRecentBalanceSms(sinceMillis: Long): String? {
-        if (checkSelfPermission(Manifest.permission.READ_SMS) != PackageManager.PERMISSION_GRANTED) return null
-        val keywords = Regex("(airtime|main balance|account balance|available balance|credit balance|recharge|balance is|your balance)", RegexOption.IGNORE_CASE)
-        var cursor: Cursor? = null
-        try {
-            cursor = contentResolver.query(
-                Telephony.Sms.Inbox.CONTENT_URI,
-                arrayOf(Telephony.Sms.DATE, Telephony.Sms.BODY),
-                "${Telephony.Sms.DATE} >= ?",
-                arrayOf(sinceMillis.toString()),
-                "${Telephony.Sms.DATE} DESC"
-            )
-            if (cursor != null) {
-                val dateIndex = cursor.getColumnIndex(Telephony.Sms.DATE)
-                val bodyIndex = cursor.getColumnIndex(Telephony.Sms.BODY)
-                while (cursor.moveToNext()) {
-                    val date = if (dateIndex >= 0) cursor.getLong(dateIndex) else 0L
-                    val body = if (bodyIndex >= 0) cursor.getString(bodyIndex).orEmpty() else ""
-                    if (date >= sinceMillis && keywords.containsMatchIn(body)) return body
-                }
-            }
-        } catch (_: Exception) {
-            return null
-        } finally {
-            cursor?.close()
-        }
-        return null
-    }
-
     private fun sendBalanceUssd(code: String, result: MethodChannel.Result) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) { result.error("UNSUPPORTED", "Requires Android 8 or later.", null); return }
         if (checkSelfPermission(Manifest.permission.CALL_PHONE) != PackageManager.PERMISSION_GRANTED) { result.error("PERMISSION_REQUIRED", "Phone permission is required.", null); return }
-        val requestedAt = System.currentTimeMillis()
         try {
             val base = getSystemService(Context.TELEPHONY_SERVICE) as TelephonyManager
             val subId = if (code == "*310#") SubscriptionManager.getDefaultVoiceSubscriptionId() else SubscriptionManager.getDefaultDataSubscriptionId()
@@ -342,55 +294,12 @@ class MainActivity : FlutterActivity() {
                         result.error("USSD_FAILED", "Data balance request failed (network error $failureCode).", null)
                         return
                     }
-                    if (!isBalanceAccessibilityEnabled()) {
-                        result.error("ACCESSIBILITY_REQUIRED", "Enable DataWatchNG USSD Balance Capture in Accessibility settings, then retry the airtime check.", null)
-                        return
-                    }
-                    waitForCapturedUssdBalance(requestedAt, result, 0)
+                    result.error("USSD_FAILED", "The network did not return an automatic airtime response. Check the USSD popup and enter the balance manually in Settings.", null)
                 }
             }, Handler(Looper.getMainLooper()))
         } catch (error: Exception) {
             result.error("USSD_FAILED", error.message ?: "Network balance request failed.", null)
         }
-    }
-
-    private fun isBalanceAccessibilityEnabled(): Boolean {
-        val enabled = Settings.Secure.getString(
-            contentResolver,
-            Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
-        ) ?: return false
-        val expected = ComponentName(this, UssdBalanceAccessibilityService::class.java).flattenToString()
-        return enabled.split(':').any { it.equals(expected, ignoreCase = true) }
-    }
-
-    private fun waitForCapturedUssdBalance(
-        requestedAt: Long,
-        result: MethodChannel.Result,
-        attempt: Int
-    ) {
-        val prefs = getSharedPreferences("ussd_balance_capture", Context.MODE_PRIVATE)
-        val capturedAt = prefs.getLong("captured_at", 0L)
-        val captured = prefs.getString("captured_text", null)
-        if (capturedAt >= requestedAt && !captured.isNullOrBlank()) {
-            prefs.edit().remove("captured_text").remove("captured_at").apply()
-            result.success(captured)
-            return
-        }
-        if (attempt < 10) {
-            Handler(Looper.getMainLooper()).postDelayed({
-                waitForCapturedUssdBalance(requestedAt, result, attempt + 1)
-            }, 250L)
-            return
-        }
-        if (checkSelfPermission(Manifest.permission.READ_SMS) != PackageManager.PERMISSION_GRANTED) {
-            result.error("SMS_PERMISSION_REQUIRED", "No USSD popup text was captured. Allow SMS access to check a recent operator airtime reply as a fallback.", null)
-            return
-        }
-        Handler(Looper.getMainLooper()).postDelayed({
-            val sms = readRecentBalanceSms(requestedAt)
-            if (sms != null) result.success(sms)
-            else result.error("USSD_FAILED", "No airtime balance response was captured from the USSD popup or recent SMS.", null)
-        }, 5000L)
     }
 
     private fun startGuardianService(reconfigure: Boolean = false) {
