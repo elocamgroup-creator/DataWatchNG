@@ -20,6 +20,9 @@ class UssdBalanceAccessibilityService : AccessibilityService() {
             event.eventType != AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) return
 
         val root = rootInActiveWindow ?: return
+        val activeWindowPackage = root.packageName?.toString()?.lowercase() ?: return
+        if (!listOf("phone", "dialer", "telecom", "ussd", "telephony", "incallui", "systemui")
+                .any { activeWindowPackage.contains(it) }) return
         val pieces = mutableListOf<String>()
         collectVisibleText(root, pieces, 0)
         val candidate = pieces.joinToString(" ").replace(Regex("\\s+"), " ").trim()
