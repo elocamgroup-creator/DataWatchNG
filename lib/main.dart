@@ -295,7 +295,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   DateTime? _callStartTime;
   DateTime? _ringingAt;
-  DateTime? _outgoingAttemptAt;
   bool _callWasRinging = false;
   List<Map<String, dynamic>> dataReports = [];
   List<Map<String, dynamic>> callReports = [];
@@ -613,7 +612,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           _callRateAtStart = null;
           _callWasRinging = false;
           _ringingAt = null;
-          _outgoingAttemptAt = null;
           callStatus = 'Call monitoring paused';
         });
       }
@@ -738,7 +736,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         setState(() {
           _callWasRinging = true;
           _ringingAt = DateTime.now();
-          _outgoingAttemptAt = null;
           callStatus = 'Incoming call ringing';
         });
       } else if (state == 'OFFHOOK') {
