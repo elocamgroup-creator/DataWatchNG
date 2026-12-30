@@ -278,6 +278,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   String reportPeriod = 'Today';
   DateTime? customReportStart;
   DateTime? customReportEnd;
+  List<Map<String, dynamic>> reportAppUsage = [];
+  bool reportAppUsageLoading = false;
+  String? reportAppUsageError;
 
   Timer? _timer;
   Timer? _maintenanceTimer;
@@ -2092,6 +2095,70 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }).toList();
   }
 
+  Future<void> _loadReportAppUsage() async {
+    if (reportAppUsageLoading) return;
+    final start = _reportStart(DateTime.now());
+    final end = _reportEnd(DateTime.now());
+    setState(() { reportAppUsageLoading = true; reportAppUsageError = null; });
+    try {
+      final result = await platform.invokeMapMethod<dynamic, dynamic>(
+        'getPerAppUsageForRange',
+        {'startMs': start.millisecondsSinceEpoch, 'endMs': end.millisecondsSinceEpoch},
+      );
+      if (!mounted) return;
+      final raw = result?['apps'];
+      final apps = raw is List
+          ? raw.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList()
+          : <Map<String, dynamic>>[];
+      apps.sort((a, b) => ((b['totalBytes'] as num?)?.toInt() ?? 0)
+          .compareTo((a['totalBytes'] as num?)?.toInt() ?? 0));
+      setState(() {
+        reportAppUsage = apps;
+        reportAppUsageError = result?['usageAvailable'] == true
+            ? null : (result?['reason']?.toString() ?? 'APP_USAGE_UNAVAILABLE');
+        reportAppUsageLoading = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() { reportAppUsage = []; reportAppUsageError = 'APP_USAGE_UNAVAILABLE'; reportAppUsageLoading = false; });
+    }
+  }
+
+  String _formatReportBytes(num? bytes) {
+    final value = (bytes ?? 0).toDouble();
+    if (value >= 1073741824) return '${(value / 1073741824).toStringAsFixed(2)} GB';
+    if (value >= 1048576) return '${(value / 1048576).toStringAsFixed(2)} MB';
+    if (value >= 1024) return '${(value / 1024).toStringAsFixed(1)} KB';
+    return '${value.toStringAsFixed(0)} B';
+  }
+
+  Future<void> _downloadAppUsageReportsPdf() async {
+    if (reportAppUsage.isEmpty && reportAppUsageError == null) await _loadReportAppUsage();
+    final pdf = pw.Document();
+    final apps = reportAppUsage.where((a) => ((a['totalBytes'] as num?)?.toInt() ?? 0) > 0);
+    final rows = apps.map((a) => [
+      a['appName']?.toString() ?? 'Unknown app',
+      a['packageName']?.toString() ?? 'Unavailable',
+      _formatReportBytes(a['rxBytes'] as num?),
+      _formatReportBytes(a['txBytes'] as num?),
+      _formatReportBytes(a['totalBytes'] as num?),
+    ]).toList();
+    pdf.addPage(pw.MultiPage(build: (context) => [
+      pw.Header(level: 0, text: 'DataWatchNG - App Usage Report'),
+      pw.Paragraph(text: 'Period: $reportPeriod (${_dayKey(_reportStart(DateTime.now()))} to ${_dayKey(_reportEnd(DateTime.now()))})'),
+      pw.Paragraph(text: 'Generated: ${DateTime.now().toLocal()}'),
+      pw.TableHelper.fromTextArray(
+        headers: ['Application', 'Package', 'Received', 'Sent', 'Total'],
+        data: rows.isEmpty ? [['No records', '-', '-', '-', '-']] : rows,
+        headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold),
+        cellStyle: const pw.TextStyle(fontSize: 7),
+      ),
+      pw.Paragraph(text: 'Android NetworkStats results depend on device reporting and Usage Access permissions. Shared Android UIDs may attribute traffic to more than one app.'),
+    ]));
+    await Printing.layoutPdf(name: 'DataWatchNG_App_Usage_Report',
+      onLayout: (format) async => pdf.save());
+  }
+
   Future<void> _chooseCustomReportRange() async {
     final now = DateTime.now();
     final initialStart = customReportStart ?? DateTime(now.year, now.month, 1);
@@ -2111,7 +2178,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       customReportStart = picked.start;
       customReportEnd = picked.end;
       reportPeriod = 'Custom';
+      reportAppUsage = [];
+      reportAppUsageError = null;
     });
+    await _loadReportAppUsage();
   }
 
   Future<void> _downloadDataReportsPdf() async {
@@ -2256,7 +2326,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 if (option == 'Custom') {
                   _chooseCustomReportRange();
                 } else {
-                  setState(() => reportPeriod = option);
+                  setState(() { reportPeriod = option; reportAppUsage = []; reportAppUsageError = null; });
+                  _loadReportAppUsage();
                 }
               },
             ),
@@ -2286,6 +2357,60 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             style: TextStyle(color: Colors.white54, fontSize: 11)),
       ])),
       _dataUsageReportList(),
+      _card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          const Expanded(child: Text('APP-BY-APP DATA USAGE', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16))),
+          IconButton(
+            tooltip: 'Refresh app usage report',
+            onPressed: reportAppUsageLoading ? null : _loadReportAppUsage,
+            icon: reportAppUsageLoading
+                ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                : const Icon(Icons.refresh),
+          ),
+          TextButton.icon(onPressed: _downloadAppUsageReportsPdf,
+            icon: const Icon(Icons.picture_as_pdf_outlined), label: const Text('PDF')),
+        ]),
+        const Text('Mobile data received and sent by each installed app during this period.',
+          style: TextStyle(color: Colors.white60, fontSize: 11)),
+        const SizedBox(height: 10),
+        if (reportAppUsageLoading)
+          const Center(child: Padding(padding: EdgeInsets.all(16), child: CircularProgressIndicator()))
+        else if (reportAppUsageError != null)
+          Text(reportAppUsageError == 'USAGE_ACCESS_REQUIRED' || reportAppUsageError == 'ACCESS_DENIED'
+              ? 'Grant Usage Access in the Apps tab to view app-by-app reports.'
+              : 'App usage statistics are unavailable for this period.',
+              style: const TextStyle(color: Colors.orangeAccent, fontSize: 12))
+        else if (reportAppUsage.isEmpty || reportAppUsage.every((a) => ((a['totalBytes'] as num?)?.toInt() ?? 0) == 0))
+          const Text('No app data usage was reported for this period.', style: TextStyle(color: Colors.white60, fontSize: 12))
+        else
+          ...reportAppUsage.where((a) => ((a['totalBytes'] as num?)?.toInt() ?? 0) > 0).take(20).map((app) {
+            final rx = (app['rxBytes'] as num?)?.toDouble() ?? 0;
+            final tx = (app['txBytes'] as num?)?.toDouble() ?? 0;
+            final total = rx + tx;
+            final maxBytes = reportAppUsage.fold<double>(1, (m, item) {
+              final v = (item['totalBytes'] as num?)?.toDouble() ?? 0;
+              return m > v ? m : v;
+            });
+            return Padding(padding: const EdgeInsets.only(bottom: 13),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Row(children: [
+                  Expanded(child: Text(app['appName']?.toString() ?? 'Unknown app',
+                    maxLines: 1, overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontWeight: FontWeight.w600))),
+                  Text(_formatReportBytes(total),
+                    style: const TextStyle(color: Color(0xFF16C7B5), fontWeight: FontWeight.bold)),
+                ]),
+                const SizedBox(height: 5),
+                ClipRRect(borderRadius: BorderRadius.circular(5),
+                  child: LinearProgressIndicator(value: (total / maxBytes).clamp(0.0, 1.0),
+                    minHeight: 6, backgroundColor: const Color(0xFF26364A),
+                    valueColor: const AlwaysStoppedAnimation<Color>(Color(0xFF16C7B5)))),
+                const SizedBox(height: 4),
+                Text('Received ${_formatReportBytes(rx)}  •  Sent ${_formatReportBytes(tx)}',
+                  style: const TextStyle(color: Colors.white54, fontSize: 10)),
+              ]));
+          }),
+      ])),
       _card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
           const Expanded(child: Text('Call reports', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17))),
