@@ -277,6 +277,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   bool reportsLoaded = false;
 
   Timer? _timer;
+  Timer? _maintenanceTimer;
+  bool _trafficSampleInFlight = false;
+  bool _networkRefreshInFlight = false;
+  bool _phonePermissionRequested = false;
   StreamSubscription<dynamic>? _callSubscription;
   Timer? _callTimer;
 
@@ -546,26 +550,36 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _refreshNetwork() async {
+    if (_networkRefreshInFlight) return;
+    _networkRefreshInFlight = true;
     try {
       final result =
           await platform.invokeMethod<Map<dynamic, dynamic>>('getNetworkInfo');
-
       if (!mounted || result == null) return;
-
-      final detected = result['operator']?.toString() ?? 'Unknown';
-
-      setState(() {
-        network = detected.trim().isEmpty ? 'Unknown' : detected;
-        dataSim = result['dataSim']?.toString() ?? 'Unknown';
-        signalStatus = result['signal']?.toString() ?? 'Unavailable';
-        simCount = (result['simCount'] as num?)?.toInt() ?? 0;
-      });
-
-      if (result['permissionRequired'] == true) {
+      final detected = result['operator']?.toString().trim();
+      final nextNetwork = (detected == null || detected.isEmpty) ? 'Unknown' : detected;
+      final nextSim = result['dataSim']?.toString() ?? 'Unknown';
+      final nextSignal = result['signal']?.toString() ?? 'Unavailable';
+      final nextCount = (result['simCount'] as num?)?.toInt() ?? 0;
+      if (network != nextNetwork || dataSim != nextSim ||
+          signalStatus != nextSignal || simCount != nextCount) {
+        setState(() {
+          network = nextNetwork;
+          dataSim = nextSim;
+          signalStatus = nextSignal;
+          simCount = nextCount;
+        });
+      }
+      if (result['permissionRequired'] == true && !_phonePermissionRequested) {
+        _phonePermissionRequested = true;
         await platform.invokeMethod('requestPhonePermission');
       }
     } catch (_) {
-      if (mounted) setState(() => network = 'Unavailable');
+      if (mounted && network != 'Unavailable') {
+        setState(() => network = 'Unavailable');
+      }
+    } finally {
+      _networkRefreshInFlight = false;
     }
   }
 
@@ -587,21 +601,21 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   void _startMonitoring() {
     _timer?.cancel();
+    _maintenanceTimer?.cancel();
 
-    _timer = Timer.periodic(const Duration(seconds: 1), (_) async {
-      if (DateTime.now().second % 5 == 0) {
-        _loadBackgroundUsage();
-        _refreshGuardianStatus();
-      }
-      if (DateTime.now().second % 30 == 0) _refreshNetwork();
-            if (!monitoring) return;
-
+    // Traffic sampling is deliberately serial: a slow Android response must
+    // never create a queue of overlapping platform-channel requests.
+    _timer = Timer.periodic(const Duration(seconds: 2), (_) async {
+      if (!monitoring || _trafficSampleInFlight) return;
+      _trafficSampleInFlight = true;
       try {
-        final rx = await platform.invokeMethod<int>('getTotalRxBytes');
-        final tx = await platform.invokeMethod<int>('getTotalTxBytes');
-
+        final sample = await platform.invokeMapMethod<dynamic, dynamic>(
+          'getTrafficSnapshot',
+        );
+        final rx = (sample?['rxBytes'] as num?)?.toInt();
+        final tx = (sample?['txBytes'] as num?)?.toInt();
         if (rx == null || tx == null || rx < 0 || tx < 0) {
-          if (mounted) {
+          if (mounted && trafficAvailable) {
             setState(() {
               trafficAvailable = false;
               downloadMBs = 0;
@@ -610,22 +624,24 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           }
           _lastRx = null;
           _lastTx = null;
+          _lastTrafficSampleAt = null;
           return;
         }
 
         final sampledAt = DateTime.now();
         if (_lastRx != null && _lastTx != null && _lastTrafficSampleAt != null) {
+          final intervalSeconds =
+              sampledAt.difference(_lastTrafficSampleAt!).inMicroseconds / 1000000;
+          if (intervalSeconds <= 0 || !mounted) return;
           final rxDiff = rx >= _lastRx! ? rx - _lastRx! : 0;
           final txDiff = tx >= _lastTx! ? tx - _lastTx! : 0;
-          final intervalSeconds = sampledAt.difference(_lastTrafficSampleAt!).inMicroseconds / 1000000;
-          if (!mounted || intervalSeconds <= 0) return;
           final rxMB = rxDiff / (1024 * 1024);
           final txMB = txDiff / (1024 * 1024);
           setState(() {
             downloadMBs = rxMB / intervalSeconds;
             uploadMBs = txMB / intervalSeconds;
             totalMB += rxMB + txMB;
-            elapsedSec = elapsedSec + intervalSeconds.round();
+            elapsedSec += intervalSeconds.round();
             trafficAvailable = true;
           });
         } else if (mounted) {
@@ -635,12 +651,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             trafficAvailable = true;
           });
         }
-
         _lastRx = rx;
         _lastTx = tx;
         _lastTrafficSampleAt = sampledAt;
       } catch (_) {
-        if (mounted) {
+        if (mounted && trafficAvailable) {
           setState(() {
             trafficAvailable = false;
             downloadMBs = 0;
@@ -649,7 +664,18 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         }
         _lastRx = null;
         _lastTx = null;
+        _lastTrafficSampleAt = null;
+      } finally {
+        _trafficSampleInFlight = false;
       }
+    });
+
+    // Expensive maintenance reads are kept off the live speed sampling loop.
+    _maintenanceTimer = Timer.periodic(const Duration(seconds: 15), (_) {
+      if (!mounted) return;
+      _loadBackgroundUsage();
+      _refreshGuardianStatus();
+      _refreshNetwork();
     });
   }
 
@@ -902,6 +928,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   @override
   void dispose() {
     _timer?.cancel();
+    _maintenanceTimer?.cancel();
     _callTimer?.cancel();
     _callSubscription?.cancel();
     WidgetsBinding.instance.removeObserver(this);
@@ -1681,60 +1708,138 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Widget _call() {
     final activeRate = _callRateAtStart ?? voicePerSecond;
     final cost = activeRate > 0 ? callSecs * activeRate : null;
+    final activeColor = callActive ? const Color(0xFF16C7B5) : const Color(0xFF8B9AAF);
+    final statusLabel = callStatus;
+    final recent = callReports.take(5).toList();
 
-    return _card(
-      Column(
-        children: [
-          const Text('AUTOMATIC CALL MONITOR',
-              style: TextStyle(color: Colors.grey, fontSize: 12)),
-          const SizedBox(height: 12),
-          Text(
-            _duration(callSecs),
-            style: const TextStyle(fontSize: 42, fontWeight: FontWeight.w900),
+    Widget stat(String label, String value, IconData icon, Color accent) =>
+        Expanded(child: Container(
+          padding: const EdgeInsets.all(13),
+          decoration: BoxDecoration(
+            color: const Color(0xFF101B2B),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: accent.withValues(alpha: 0.25)),
           ),
-          Text(
-            callStatus,
-            textAlign: TextAlign.center,
-            style: const TextStyle(color: Color(0xFF16C7B5), fontSize: 15),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Icon(icon, color: accent, size: 19),
+            const SizedBox(height: 8),
+            Text(value, maxLines: 1, overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 3),
+            Text(label, style: const TextStyle(color: Colors.white54, fontSize: 10)),
+          ]),
+        ));
+
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Container(
+        margin: const EdgeInsets.all(12),
+        padding: const EdgeInsets.all(20),
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            colors: callActive
+                ? const [Color(0xFF104A48), Color(0xFF17243A)]
+                : const [Color(0xFF172B40), Color(0xFF17213A)],
+            begin: Alignment.topLeft, end: Alignment.bottomRight,
           ),
-          const SizedBox(height: 12),
-          Text(
-            cost == null
-                ? 'Call tariff not configured'
-                : '₦${cost.toStringAsFixed(2)}',
-            style: const TextStyle(
-              color: Color(0xFFFFAB00),
-              fontSize: 22,
-              fontWeight: FontWeight.bold,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: activeColor.withValues(alpha: 0.35)),
+        ),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Icon(Icons.call_rounded, color: activeColor),
+            const SizedBox(width: 9),
+            const Text('CALL MONITOR', style: TextStyle(
+              color: Colors.white70, fontSize: 11, fontWeight: FontWeight.bold,
+              letterSpacing: 1,
+            )),
+            const Spacer(),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+              decoration: BoxDecoration(
+                color: activeColor.withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(20),
+              ),
+              child: Text(callActive ? 'IN CALL' : 'STANDBY',
+                style: TextStyle(color: activeColor, fontSize: 10, fontWeight: FontWeight.bold)),
             ),
-          ),
-          const SizedBox(height: 10),
-          _row('Live internet data speed', _formatCallDataRate(currentSpeed)),
-          _row('Voice tariff', voicePerSecond > 0 ? '${(voicePerSecond * 100).toStringAsFixed(2)} kobo / sec' : 'Not configured'),
-          _row('Call cost so far', cost == null ? 'Unavailable' : '₦${cost.toStringAsFixed(2)}'),
-          _row('Starting airtime balance', airtimeBalanceConfigured ? '₦${startingAirtimeBalance.toStringAsFixed(2)}' : 'Not entered'),
-          _row('Estimated airtime used', airtimeBalanceConfigured ? '₦${_airtimeUsedSinceBalance.toStringAsFixed(2)}' : 'Unavailable'),
-          _row('Estimated remaining balance', airtimeBalanceConfigured && voicePerSecond > 0 ? '₦${_estimatedAirtimeRemaining.toStringAsFixed(2)}' : 'Enter balance and tariff in Settings'),
-          const SizedBox(height: 10),
-
-          if (callReports.isNotEmpty) ...[
-            const Divider(height: 24),
-            const Align(alignment: Alignment.centerLeft, child: Text('Recent calls', style: TextStyle(fontWeight: FontWeight.bold))),
-            ...callReports.take(5).map((r) {
-              final type = r['callType']?.toString() ?? 'unknown';
-              final duration = r['durationSecs'] as num?;
-              return ListTile(
-                dense: true,
-                contentPadding: EdgeInsets.zero,
-                title: Text(type[0].toUpperCase() + type.substring(1)),
-                subtitle: Text(duration == null ? 'Duration not confirmed' : 'Duration: ${_duration(duration.toInt())}'),
-                trailing: Text(r['costNGN'] == null ? 'N/A' : '₦${(r['costNGN'] as num).toStringAsFixed(2)}'),
-              );
-            }),
-          ],
-        ],
+          ]),
+          const SizedBox(height: 20),
+          Text(_duration(callSecs), style: const TextStyle(
+            fontSize: 38, fontWeight: FontWeight.w800, color: Colors.white,
+          )),
+          const SizedBox(height: 5),
+          Text(statusLabel, style: const TextStyle(color: Colors.white70, fontSize: 13)),
+          const SizedBox(height: 18),
+          const Divider(color: Color(0xFF405368)),
+          Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+            const Text('Estimated call cost', style: TextStyle(color: Colors.white60, fontSize: 12)),
+            Text(cost == null ? 'Tariff not set' : '₦${cost.toStringAsFixed(2)}',
+              style: const TextStyle(color: Color(0xFFFFC857), fontSize: 21, fontWeight: FontWeight.bold)),
+          ]),
+        ]),
       ),
-    );
+      Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: Row(children: [
+        stat('VOICE RATE', voicePerSecond > 0
+          ? '${(voicePerSecond * 100).toStringAsFixed(1)} kobo/s' : 'Not set',
+          Icons.price_change_outlined, const Color(0xFFFFC857)),
+        const SizedBox(width: 10),
+        stat('DATA SPEED', _formatCallDataRate(currentSpeed),
+          Icons.speed_rounded, const Color(0xFF55C8FF)),
+      ])),
+      _card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Text('AIRTIME ESTIMATE', style: TextStyle(
+          color: Colors.white60, fontSize: 11, fontWeight: FontWeight.bold, letterSpacing: 0.8)),
+        const SizedBox(height: 8),
+        _row('Starting balance', airtimeBalanceConfigured
+          ? '₦${startingAirtimeBalance.toStringAsFixed(2)}' : 'Not entered'),
+        _row('Estimated airtime used', airtimeBalanceConfigured
+          ? '₦${_airtimeUsedSinceBalance.toStringAsFixed(2)}' : 'Unavailable'),
+        _row('Estimated remaining', airtimeBalanceConfigured && voicePerSecond > 0
+          ? '₦${_estimatedAirtimeRemaining.toStringAsFixed(2)}'
+          : 'Enter balance and call rate in Settings'),
+      ])),
+      _card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          const Expanded(child: Text('RECENT CALLS', style: TextStyle(
+            fontWeight: FontWeight.bold, fontSize: 14, letterSpacing: 0.5))),
+          Text('${callReports.length} recorded', style: const TextStyle(color: Colors.white54, fontSize: 11)),
+        ]),
+        const SizedBox(height: 8),
+        if (recent.isEmpty)
+          const Padding(padding: EdgeInsets.symmetric(vertical: 18),
+            child: Center(child: Text('Your recent calls will appear here.',
+              style: TextStyle(color: Colors.white54, fontSize: 12))))
+        else
+          ...recent.map((r) {
+            final type = r['callType']?.toString() ?? 'unknown';
+            final duration = r['durationSecs'] as num?;
+            final when = DateTime.tryParse(r['startAt']?.toString() ?? '');
+            final isMissed = type == 'missed';
+            return Container(
+              margin: const EdgeInsets.only(bottom: 8),
+              padding: const EdgeInsets.all(11),
+              decoration: BoxDecoration(
+                color: const Color(0xFF0B1422),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Row(children: [
+                CircleAvatar(radius: 17,
+                  backgroundColor: (isMissed ? Colors.orangeAccent : const Color(0xFF16C7B5)).withValues(alpha: 0.14),
+                  child: Icon(isMissed ? Icons.call_missed_rounded : Icons.call_received_rounded,
+                    color: isMissed ? Colors.orangeAccent : const Color(0xFF16C7B5), size: 17)),
+                const SizedBox(width: 10),
+                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(type.toUpperCase(), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+                  Text(when == null ? 'Time unavailable' : _stamp(when),
+                    style: const TextStyle(color: Colors.white54, fontSize: 10)),
+                ])),
+                Text(duration == null ? '—' : _duration(duration.toInt()),
+                  style: const TextStyle(color: Colors.white70, fontSize: 11)),
+              ]),
+            );
+          }),
+      ])),
+    ]);
   }
 
   Widget _smartAlerts() {
@@ -2170,8 +2275,37 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       ]),
     );
 
-    return _card(
-      Column(
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Container(
+        margin: const EdgeInsets.all(12),
+        padding: const EdgeInsets.all(19),
+        decoration: BoxDecoration(
+          gradient: const LinearGradient(
+            colors: [Color(0xFF123B50), Color(0xFF17213A)],
+            begin: Alignment.topLeft, end: Alignment.bottomRight,
+          ),
+          borderRadius: BorderRadius.circular(19),
+          border: Border.all(color: const Color(0xFF287D83)),
+        ),
+        child: const Row(children: [
+          CircleAvatar(
+            radius: 23, backgroundColor: Color(0x3325D8C4),
+            child: Icon(Icons.settings_rounded, color: Color(0xFF65E6D7), size: 24),
+          ),
+          SizedBox(width: 13),
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('APP SETTINGS', style: TextStyle(
+              color: Color(0xFF9EDBD7), fontSize: 10, fontWeight: FontWeight.bold, letterSpacing: 1)),
+            SizedBox(height: 4),
+            Text('Control centre', style: TextStyle(
+              color: Colors.white, fontSize: 21, fontWeight: FontWeight.w800)),
+            SizedBox(height: 3),
+            Text('Network, balances, bundle and tariff preferences.',
+              style: TextStyle(color: Colors.white60, fontSize: 11)),
+          ])),
+        ]),
+      ),
+      _card(Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const Text('Settings', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 21)),
@@ -2378,7 +2512,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           const RemoveAdsPanel(),
           const BusinessAdvertisingPanel(),
         ],
-      ),
-    );
+      )),
+    ]);
   }
 }
