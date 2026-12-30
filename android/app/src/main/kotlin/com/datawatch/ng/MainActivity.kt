@@ -128,7 +128,14 @@ class MainActivity : FlutterActivity() {
 
                 "hasUsageAccess" -> result.success(hasUsageAccess())
 
-                "getPerAppUsage" -> result.success(getPerAppUsage())
+                "getPerAppUsage" -> {
+                    // Package enumeration and NetworkStats queries can be slow on some
+                    // devices. Run them off the Android UI thread to prevent app hangs.
+                    Thread {
+                        val usage = getPerAppUsage()
+                        runOnUiThread { result.success(usage) }
+                    }.start()
+                }
 
                 "resetAppUsageBaseline" -> {
                     val baseline = System.currentTimeMillis()
@@ -510,7 +517,6 @@ class MainActivity : FlutterActivity() {
             val bucket = NetworkStats.Bucket()
             while (stats.hasNextBucket()) {
                 if (!stats.getNextBucket(bucket)) break
-                if (bucket.startTimeStamp < baseline) continue
                 val uid = bucket.uid
                 if (uid < 0 || uid == Process.myUid()) continue
                 val previous = totals[uid] ?: Pair(0L, 0L)
