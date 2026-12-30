@@ -1,6 +1,7 @@
 package com.datawatch.ng
 
 import android.Manifest
+import android.content.ComponentName
 import android.app.AppOpsManager
 import android.content.Context
 import android.content.Intent
@@ -64,6 +65,11 @@ class MainActivity : FlutterActivity() {
                         requestPermissions(arrayOf(Manifest.permission.CALL_PHONE), 1002)
                         result.success(false)
                     }
+                }
+
+                "openBalanceAccessibilitySettings" -> {
+                    startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                    result.success(true)
                 }
 
                 "requestBalanceSmsPermission" -> {
@@ -334,20 +340,57 @@ class MainActivity : FlutterActivity() {
                 override fun onReceiveUssdResponseFailed(manager: TelephonyManager, request: String, failureCode: Int) {
                     if (code != "*310#") {
                         result.error("USSD_FAILED", "Data balance request failed (network error $failureCode).", null)
-                    } else if (checkSelfPermission(Manifest.permission.READ_SMS) != PackageManager.PERMISSION_GRANTED) {
-                        result.error("SMS_PERMISSION_REQUIRED", "The operator may return airtime by SMS. Allow SMS access to check only recent balance messages.", null)
-                    } else {
-                        Handler(Looper.getMainLooper()).postDelayed({
-                            val sms = readRecentBalanceSms(requestedAt)
-                            if (sms != null) result.success(sms)
-                            else result.error("USSD_FAILED", "No readable airtime balance response was received by USSD or SMS.", null)
-                        }, 7000L)
+                        return
                     }
+                    if (!isBalanceAccessibilityEnabled()) {
+                        result.error("ACCESSIBILITY_REQUIRED", "Enable DataWatchNG USSD Balance Capture in Accessibility settings, then retry the airtime check.", null)
+                        return
+                    }
+                    waitForCapturedUssdBalance(requestedAt, result, 0)
                 }
             }, Handler(Looper.getMainLooper()))
         } catch (error: Exception) {
             result.error("USSD_FAILED", error.message ?: "Network balance request failed.", null)
         }
+    }
+
+    private fun isBalanceAccessibilityEnabled(): Boolean {
+        val enabled = Settings.Secure.getString(
+            contentResolver,
+            Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+        ) ?: return false
+        val expected = ComponentName(this, UssdBalanceAccessibilityService::class.java).flattenToString()
+        return enabled.split(':').any { it.equals(expected, ignoreCase = true) }
+    }
+
+    private fun waitForCapturedUssdBalance(
+        requestedAt: Long,
+        result: MethodChannel.Result,
+        attempt: Int
+    ) {
+        val prefs = getSharedPreferences("ussd_balance_capture", Context.MODE_PRIVATE)
+        val capturedAt = prefs.getLong("captured_at", 0L)
+        val captured = prefs.getString("captured_text", null)
+        if (capturedAt >= requestedAt && !captured.isNullOrBlank()) {
+            prefs.edit().remove("captured_text").remove("captured_at").apply()
+            result.success(captured)
+            return
+        }
+        if (attempt < 10) {
+            Handler(Looper.getMainLooper()).postDelayed({
+                waitForCapturedUssdBalance(requestedAt, result, attempt + 1)
+            }, 250L)
+            return
+        }
+        if (checkSelfPermission(Manifest.permission.READ_SMS) != PackageManager.PERMISSION_GRANTED) {
+            result.error("SMS_PERMISSION_REQUIRED", "No USSD popup text was captured. Allow SMS access to check a recent operator airtime reply as a fallback.", null)
+            return
+        }
+        Handler(Looper.getMainLooper()).postDelayed({
+            val sms = readRecentBalanceSms(requestedAt)
+            if (sms != null) result.success(sms)
+            else result.error("USSD_FAILED", "No airtime balance response was captured from the USSD popup or recent SMS.", null)
+        }, 5000L)
     }
 
     private fun startGuardianService(reconfigure: Boolean = false) {
