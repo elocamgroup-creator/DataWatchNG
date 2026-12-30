@@ -117,6 +117,11 @@ class MainActivity : FlutterActivity() {
                     }
                 }
 
+                "stopCallMonitoring" -> {
+                    stopCallListener()
+                    result.success(true)
+                }
+
                 "requestPhonePermission" -> {
                     val phoneGranted = checkSelfPermission(Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED
                     val callLogGranted = checkSelfPermission(Manifest.permission.READ_CALL_LOG) == PackageManager.PERMISSION_GRANTED
