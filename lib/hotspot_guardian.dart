@@ -194,10 +194,25 @@ class _HotspotGuardianScreenState extends State<HotspotGuardianScreen> {
     );
   }
 
-  String _formatDuration(Duration duration) {\n    final seconds = duration.inSeconds < 0 ? 0 : duration.inSeconds;\n    final days = seconds ~/ 86400;\n    final hours = (seconds % 86400) ~/ 3600;\n    final minutes = (seconds % 3600) ~/ 60;\n    final secs = seconds % 60;\n    if (days > 0) return '${days}d ${hours}h ${minutes}m';\n    if (hours > 0) return '${hours}h ${minutes}m';\n    if (minutes > 0) return '${minutes}m ${secs}s';\n    return '${secs}s';\n  }\n\n  Widget _deviceTile(Map<String, dynamic> device, int index) {
+  String _formatDuration(Duration duration) {
+    final seconds = duration.inSeconds < 0 ? 0 : duration.inSeconds;
+    final days = seconds ~/ 86400;
+    final hours = (seconds % 86400) ~/ 3600;
+    final minutes = (seconds % 3600) ~/ 60;
+    final secs = seconds % 60;
+    if (days > 0) return '${days}d ${hours}h ${minutes}m';
+    if (hours > 0) return '${hours}h ${minutes}m';
+    if (minutes > 0) return '${minutes}m ${secs}s';
+    return '${secs}s';
+  }
+
+  Widget _deviceTile(Map<String, dynamic> device, int index) {
     final ip = (device['ip'] ?? 'IP unavailable').toString();
     final mac = (device['mac'] ?? 'Hardware address unavailable').toString();
-    final name = (device['name'] ?? 'Device name unavailable').toString();\n    final id = (device['mac'] ?? device['ip'] ?? '').toString();\n    final first = _firstSeen[id] ?? _clock;\n    final duration = _formatDuration(_clock.difference(first));
+    final name = (device['name'] ?? 'Device name unavailable').toString();
+    final id = (device['mac'] ?? device['ip'] ?? '').toString();
+    final first = _firstSeen[id] ?? _clock;
+    final duration = _formatDuration(_clock.difference(first));
     return Container(
       margin: const EdgeInsets.only(bottom: 9),
       padding: const EdgeInsets.all(12),
@@ -222,7 +237,13 @@ class _HotspotGuardianScreenState extends State<HotspotGuardianScreen> {
             style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
           const SizedBox(height: 3),
           Text(ip, style: const TextStyle(color: Colors.white70, fontSize: 11)),
-          Text(mac, style: const TextStyle(color: Colors.white38, fontSize: 10)),\n          const SizedBox(height: 4),\n          Row(children: [\n            const Icon(Icons.timer_outlined, color: Color(0xFF70DCCB), size: 12),\n            const SizedBox(width: 4),\n            Text('Seen for $duration', style: const TextStyle(color: Color(0xFF70DCCB), fontSize: 10)),\n          ]),
+          Text(mac, style: const TextStyle(color: Colors.white38, fontSize: 10)),
+          const SizedBox(height: 4),
+          Row(children: [
+            const Icon(Icons.timer_outlined, color: Color(0xFF70DCCB), size: 12),
+            const SizedBox(width: 4),
+            Text('Seen for $duration', style: const TextStyle(color: Color(0xFF70DCCB), fontSize: 10)),
+          ]),
         ])),
         const SizedBox(width: 8),
         OutlinedButton.icon(
