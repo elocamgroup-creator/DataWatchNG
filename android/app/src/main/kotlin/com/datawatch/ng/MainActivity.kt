@@ -86,6 +86,32 @@ class MainActivity : FlutterActivity() {
                     }
                 }
 
+                "openHotspotAccessibilitySettings" -> {
+                    try {
+                        startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        result.success(true)
+                    } catch (e: Exception) {
+                        result.error("ACCESSIBILITY_SETTINGS_UNAVAILABLE", e.message, null)
+                    }
+                }
+
+                "isHotspotAccessibilityEnabled" -> {
+                    val component = android.content.ComponentName(this, SamsungHotspotAccessibilityService::class.java)
+                    val enabled = Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
+                        ?.split(':')
+                        ?.any { it.equals(component.flattenToString(), ignoreCase = true) } == true
+                    result.success(enabled)
+                }
+
+                "getHotspotAccessibilitySnapshot" -> {
+                    val prefs = getSharedPreferences("datawatch_hotspot_accessibility", Context.MODE_PRIVATE)
+                    result.success(mapOf(
+                        "entries" to prefs.getStringSet("visible_entries", emptySet<String>())!!.toList(),
+                        "capturedAt" to prefs.getLong("captured_at", 0L),
+                        "screenMatched" to prefs.getBoolean("screen_matched", false)
+                    ))
+                }
+
                 "getLocalNetworkDevices" -> {
                     val mode = call.argument<String>("mode") ?: "hotspot"
                     // Android 10 does not expose the tethered Soft AP client list
