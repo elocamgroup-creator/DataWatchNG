@@ -66,6 +66,26 @@ class MainActivity : FlutterActivity() {
 
                 "getNetworkInfo" -> result.success(getNetworkInfo())
 
+                "openGuardianAccessControls" -> {
+                    try {
+                        val mode = call.argument<String>("mode") ?: "hotspot"
+                        val intent = if (mode == "hotspot") {
+                            Intent(Settings.ACTION_TETHER_SETTINGS)
+                        } else {
+                            Intent(Settings.ACTION_WIFI_SETTINGS)
+                        }
+                        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        try {
+                            startActivity(intent)
+                        } catch (_: Exception) {
+                            startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        }
+                        result.success(true)
+                    } catch (e: Exception) {
+                        result.error("SETTINGS_UNAVAILABLE", e.message, null)
+                    }
+                }
+
                 "getLocalNetworkDevices" -> {
                     // ARP cache inspection is best-effort only. It does not expose
                     // a complete tether-client list and cannot enforce router blocks.
@@ -75,7 +95,7 @@ class MainActivity : FlutterActivity() {
                             result.success(mapOf(
                                 "devices" to devices,
                                 "networkName" to getActiveNetworkLabel(),
-                                "message" to "Android exposes only devices currently present in its local ARP cache. Discovery can be incomplete; router isolation, sleeping devices and hotspot implementations may hide clients. Device blocking requires router/OEM controls."
+                                "Discovery currently uses Android's visible neighbour cache and may miss hotspot clients on some brands. Use the native access-controls button for supported phone settings; router blocking is performed in the router admin interface."
                             ))
                         }
                     }.start()
