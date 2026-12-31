@@ -1,0 +1,335 @@
+import 'dart:async';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+/// Universal network-device overview. Android exposes only best-effort LAN
+/// discovery to ordinary apps; blocking is deliberately disabled unless a
+/// supported router/OEM management API is available.
+class HotspotGuardianScreen extends StatefulWidget {
+  const HotspotGuardianScreen({super.key});
+
+  @override
+  State<HotspotGuardianScreen> createState() => _HotspotGuardianScreenState();
+}
+
+class _HotspotGuardianScreenState extends State<HotspotGuardianScreen> {
+  static const MethodChannel _channel = MethodChannel('com.datawatch.ng/usage');
+  static const Color _teal = Color(0xFF16C7B5);
+  static const Color _navy = Color(0xFF0B1220);
+  static const Color _card = Color(0xFF151F30);
+
+  String _mode = 'hotspot';
+  bool _loading = false;
+  String _status = 'Not scanned yet';
+  String _networkName = 'Network not identified';
+  String _message = 'Scan to check whether connected devices are visible.';
+  List<Map<String, dynamic>> _devices = [];
+  final List<String> _alerts = [];
+  final Set<String> _knownDevices = {};
+
+  Future<void> _scan() async {
+    if (_loading) return;
+    setState(() {
+      _loading = true;
+      _status = 'Scanning…';
+    });
+    try {
+      final result = await _channel.invokeMapMethod<String, dynamic>(
+        'getLocalNetworkDevices',
+      );
+      if (!mounted) return;
+      final raw = result?['devices'];
+      final devices = raw is List
+          ? raw.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList()
+          : <Map<String, dynamic>>[];
+      for (final device in devices) {
+        final id = (device['mac'] ?? device['ip'] ?? '').toString();
+        if (id.isNotEmpty && _knownDevices.add(id)) {
+          final label = (device['ip'] ?? 'A device').toString();
+          _alerts.insert(0, 'New device detected: $label');
+        }
+      }
+      setState(() {
+        _devices = devices;
+        _networkName = (result?['networkName'] ?? 'Network not identified').toString();
+        _message = (result?['message'] ??
+            'Discovery is best-effort. Some devices may not appear.').toString();
+        _status = devices.isEmpty
+            ? 'No devices detected'
+            : '${devices.length} device${devices.length == 1 ? '' : 's'} detected';
+        if (_alerts.length > 8) _alerts.removeRange(8, _alerts.length);
+      });
+    } on PlatformException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _status = 'Scan unavailable';
+        _message = e.message ?? 'Android could not inspect this network.';
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _status = 'Scan unavailable';
+        _message = 'This Android version or network does not expose device discovery.';
+      });
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Widget _panel({required Widget child, EdgeInsets padding = const EdgeInsets.all(16)}) {
+    return Container(
+      width: double.infinity,
+      padding: padding,
+      decoration: BoxDecoration(
+        color: _card,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: const Color(0xFF263B50)),
+      ),
+      child: child,
+    );
+  }
+
+  Widget _modeButton(String value, String label, IconData icon) {
+    final selected = _mode == value;
+    return Expanded(
+      child: InkWell(
+        borderRadius: BorderRadius.circular(13),
+        onTap: () => setState(() {
+          _mode = value;
+          _devices = [];
+          _status = 'Ready to scan';
+          _message = value == 'hotspot'
+              ? 'Checks the phone hotspot where Android makes client details available.'
+              : 'Checks devices visible on the connected Wi-Fi network.';
+        }),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          padding: const EdgeInsets.symmetric(vertical: 13, horizontal: 8),
+          decoration: BoxDecoration(
+            color: selected ? const Color(0xFF123D49) : const Color(0xFF101A29),
+            borderRadius: BorderRadius.circular(13),
+            border: Border.all(color: selected ? _teal : const Color(0xFF2B3B50)),
+          ),
+          child: Column(children: [
+            Icon(icon, color: selected ? _teal : Colors.white60, size: 23),
+            const SizedBox(height: 6),
+            Text(label, textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold,
+                color: selected ? Colors.white : Colors.white70)),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  Widget _deviceTile(Map<String, dynamic> device, int index) {
+    final ip = (device['ip'] ?? 'IP unavailable').toString();
+    final mac = (device['mac'] ?? 'Hardware address unavailable').toString();
+    final name = (device['name'] ?? 'Connected network device').toString();
+    return Container(
+      margin: const EdgeInsets.only(bottom: 9),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: const Color(0xFF101A29),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFF293D52)),
+      ),
+      child: Row(children: [
+        Container(
+          width: 42, height: 42,
+          decoration: BoxDecoration(
+            color: index.isEven ? const Color(0xFF123D49) : const Color(0xFF30284B),
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Icon(Icons.devices_rounded,
+            color: index.isEven ? _teal : const Color(0xFFBBA7FF)),
+        ),
+        const SizedBox(width: 11),
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(name, maxLines: 1, overflow: TextOverflow.ellipsis,
+            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 3),
+          Text(ip, style: const TextStyle(color: Colors.white70, fontSize: 11)),
+          Text(mac, style: const TextStyle(color: Colors.white38, fontSize: 10)),
+        ])),
+        const SizedBox(width: 8),
+        Column(children: [
+          const Icon(Icons.lock_outline_rounded, color: Colors.orangeAccent, size: 18),
+          const SizedBox(height: 3),
+          const Text('Unavailable', style: TextStyle(color: Colors.orangeAccent, fontSize: 9)),
+        ]),
+      ]),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isHotspot = _mode == 'hotspot';
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 12, 12, 20),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Container(
+          padding: const EdgeInsets.all(19),
+          decoration: BoxDecoration(
+            gradient: const LinearGradient(
+              colors: [Color(0xFF075A62), Color(0xFF24335D)],
+              begin: Alignment.topLeft, end: Alignment.bottomRight,
+            ),
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: const Color(0xFF2A9D9A)),
+          ),
+          child: const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              CircleAvatar(radius: 23, backgroundColor: Color(0x3325D8C4),
+                child: Icon(Icons.router_rounded, color: Color(0xFF72F0DF), size: 25)),
+              SizedBox(width: 12),
+              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('NETWORK PROTECTION', style: TextStyle(
+                  color: Color(0xFF9DE8DF), fontSize: 10, letterSpacing: 1.1,
+                  fontWeight: FontWeight.bold)),
+                SizedBox(height: 4),
+                Text('Hotspot & Wi-Fi Guardian', style: TextStyle(
+                  color: Colors.white, fontWeight: FontWeight.w900, fontSize: 19)),
+              ])),
+            ]),
+            SizedBox(height: 12),
+            Text('See devices visible on your network and check which protection controls your device supports.',
+              style: TextStyle(color: Colors.white70, fontSize: 12, height: 1.4)),
+          ]),
+        ),
+        const SizedBox(height: 13),
+        Row(children: [
+          _modeButton('hotspot', 'Phone Hotspot', Icons.wifi_tethering_rounded),
+          const SizedBox(width: 10),
+          _modeButton('router', 'Wi-Fi Router', Icons.router_outlined),
+        ]),
+        const SizedBox(height: 13),
+        _panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Text('Connection overview', style: TextStyle(
+                color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold)),
+              const SizedBox(height: 4),
+              Text(isHotspot ? 'Phone hotspot • SIM data sharing' : 'Connected Wi-Fi • Router network',
+                style: const TextStyle(color: Colors.white54, fontSize: 11)),
+            ])),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(color: const Color(0xFF173A32),
+                borderRadius: BorderRadius.circular(20)),
+              child: Text(_loading ? 'SCANNING' : '$_status',
+                style: const TextStyle(color: Color(0xFF70E2B7), fontSize: 10,
+                  fontWeight: FontWeight.bold)),
+            ),
+          ]),
+          const SizedBox(height: 13),
+          Row(children: [
+            Expanded(child: _metric(Icons.devices_rounded, '${_devices.length}', 'Visible devices', const Color(0xFF70DCCB))),
+            const SizedBox(width: 9),
+            Expanded(child: _metric(isHotspot ? Icons.sim_card_rounded : Icons.router_rounded,
+              isHotspot ? 'SIM' : 'Wi-Fi', isHotspot ? 'Mobile data source' : 'Network source',
+              const Color(0xFFBBA7FF))),
+          ]),
+          const SizedBox(height: 12),
+          Text(_networkName, style: const TextStyle(color: Colors.white70, fontSize: 12)),
+          const SizedBox(height: 8),
+          SizedBox(width: double.infinity, child: ElevatedButton.icon(
+            onPressed: _loading ? null : _scan,
+            icon: _loading
+                ? const SizedBox(width: 17, height: 17, child: CircularProgressIndicator(strokeWidth: 2))
+                : const Icon(Icons.radar_rounded),
+            label: Text(_loading ? 'Scanning network…' : 'Scan for connected devices'),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: _teal, foregroundColor: _navy,
+              minimumSize: const Size(double.infinity, 46),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            ),
+          )),
+        ])),
+        const SizedBox(height: 13),
+        _panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            const Expanded(child: Text('Connected devices', style: TextStyle(
+              color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold))),
+            Text('${_devices.length} found', style: const TextStyle(color: _teal, fontSize: 11)),
+          ]),
+          const SizedBox(height: 10),
+          if (_devices.isEmpty)
+            Container(
+              width: double.infinity, padding: const EdgeInsets.symmetric(vertical: 22, horizontal: 12),
+              decoration: BoxDecoration(color: const Color(0xFF101A29),
+                borderRadius: BorderRadius.circular(13)),
+              child: Column(children: [
+                const Icon(Icons.wifi_find_rounded, color: Colors.white38, size: 34),
+                const SizedBox(height: 8),
+                Text(_loading ? 'Checking the network…' : 'No visible devices yet',
+                  style: const TextStyle(color: Colors.white70, fontWeight: FontWeight.bold)),
+                const SizedBox(height: 4),
+                Text(isHotspot
+                    ? 'Turn on your phone hotspot and connect a device, then scan again.'
+                    : 'Connect to your Wi-Fi network and scan again.',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: Colors.white38, fontSize: 11)),
+              ]),
+            )
+          else
+            ..._devices.asMap().entries.map((entry) => _deviceTile(entry.value, entry.key)),
+          const SizedBox(height: 5),
+          Container(
+            padding: const EdgeInsets.all(11),
+            decoration: BoxDecoration(color: const Color(0xFF382B19),
+              borderRadius: BorderRadius.circular(12)),
+            child: const Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Icon(Icons.lock_clock_outlined, color: Colors.orangeAccent, size: 18),
+              SizedBox(width: 8),
+              Expanded(child: Text(
+                'Block / Unblock is not enabled for these devices yet. Android does not grant ordinary apps universal hotspot controls, and router blocking requires a supported router management interface. This screen will never mark a device as blocked unless the network confirms it.',
+                style: TextStyle(color: Color(0xFFFFD8A8), fontSize: 11, height: 1.4))),
+            ]),
+          ),
+        ])),
+        const SizedBox(height: 13),
+        _panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Row(children: [
+            Icon(Icons.notifications_active_outlined, color: Color(0xFF70DCCB), size: 19),
+            SizedBox(width: 8),
+            Text('Connection alerts', style: TextStyle(
+              color: Colors.white, fontSize: 15, fontWeight: FontWeight.bold)),
+          ]),
+          const SizedBox(height: 8),
+          if (_alerts.isEmpty)
+            const Text('New devices detected during scans will appear here. Background alerts depend on Android and network support.',
+              style: TextStyle(color: Colors.white54, fontSize: 11, height: 1.4))
+          else
+            ..._alerts.map((alert) => Padding(
+              padding: const EdgeInsets.only(bottom: 7),
+              child: Row(children: [
+                const Icon(Icons.circle, color: Color(0xFF70DCCB), size: 7),
+                const SizedBox(width: 8),
+                Expanded(child: Text(alert, style: const TextStyle(color: Colors.white70, fontSize: 11))),
+              ]),
+            )),
+        ])),
+        const SizedBox(height: 10),
+        Text(_message, style: const TextStyle(color: Colors.white38, fontSize: 10, height: 1.4)),
+      ]),
+    );
+  }
+
+  Widget _metric(IconData icon, String value, String label, Color color) {
+    return Container(
+      padding: const EdgeInsets.all(11),
+      decoration: BoxDecoration(color: const Color(0xFF101A29),
+        borderRadius: BorderRadius.circular(13)),
+      child: Row(children: [
+        Icon(icon, color: color, size: 20),
+        const SizedBox(width: 8),
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(value, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 15)),
+          Text(label, maxLines: 1, overflow: TextOverflow.ellipsis,
+            style: const TextStyle(color: Colors.white54, fontSize: 9)),
+        ])),
+      ]),
+    );
+  }
+}
