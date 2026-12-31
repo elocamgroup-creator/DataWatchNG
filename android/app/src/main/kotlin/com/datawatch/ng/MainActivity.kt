@@ -66,6 +66,21 @@ class MainActivity : FlutterActivity() {
 
                 "getNetworkInfo" -> result.success(getNetworkInfo())
 
+                "getLocalNetworkDevices" -> {
+                    // ARP cache inspection is best-effort only. It does not expose
+                    // a complete tether-client list and cannot enforce router blocks.
+                    Thread {
+                        val devices = getLocalNetworkDevices()
+                        runOnUiThread {
+                            result.success(mapOf(
+                                "devices" to devices,
+                                "networkName" to getActiveNetworkLabel(),
+                                "message" to "Android exposes only devices currently present in its local ARP cache. Discovery can be incomplete; router isolation, sleeping devices and hotspot implementations may hide clients. Device blocking requires router/OEM controls."
+                            ))
+                        }
+                    }.start()
+                }
+
                 "requestBalancePermission" -> {
                     if (checkSelfPermission(Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED) {
                         result.success(true)
@@ -656,6 +671,46 @@ class MainActivity : FlutterActivity() {
         } catch (_: Exception) {
             mapOf("available" to true, "usageAvailable" to false,
                 "reason" to "STATISTICS_UNAVAILABLE", "periodDays" to 0, "apps" to emptyList<Map<String, Any>>())
+        }
+    }
+
+    private fun getLocalNetworkDevices(): List<Map<String, String>> {
+        return try {
+            val arpFile = java.io.File("/proc/net/arp")
+            if (!arpFile.canRead()) return emptyList()
+            arpFile.readLines().drop(1).mapNotNull { line ->
+                val columns = line.trim().split(Regex("\\s+"))
+                if (columns.size < 6) return@mapNotNull null
+                val ip = columns[0]
+                val flags = columns[2]
+                val mac = columns[3].lowercase()
+                val iface = columns[5]
+                if (flags == "0x0" || mac == "00:00:00:00:00:00" ||
+                    !ip.matches(Regex("\\d{1,3}(\\.\\d{1,3}){3}"))) {
+                    return@mapNotNull null
+                }
+                mapOf(
+                    "ip" to ip,
+                    "mac" to mac,
+                    "name" to "Network device",
+                    "interface" to iface
+                )
+            }.distinctBy { it["mac"] ?: it["ip"] ?: "" }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun getActiveNetworkLabel(): String {
+        return try {
+            val connectivity = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            val network = connectivity.activeNetwork
+            val properties = if (network != null) connectivity.getLinkProperties(network) else null
+            val iface = properties?.interfaceName
+            if (!iface.isNullOrBlank()) "Active network interface: $iface"
+            else "Active network connected"
+        } catch (_: Exception) {
+            "Network name unavailable"
         }
     }
 
