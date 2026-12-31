@@ -367,6 +367,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       // Ask for call-state and call-history access as soon as monitoring starts.
       // Android still requires the user to approve its system permission prompt.
       await platform.invokeMethod('requestPhonePermission').catchError((_) => false);
+      // Connection alerts are posted by the existing foreground monitoring service.
+      await platform.invokeMethod('requestNotificationPermission').catchError((_) => false);
     }
     _refreshNetwork();
     _loadBackgroundUsage();
