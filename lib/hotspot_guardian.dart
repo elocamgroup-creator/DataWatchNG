@@ -124,7 +124,7 @@ class _HotspotGuardianScreenState extends State<HotspotGuardianScreen> {
       setState(() {
         _devices = devices;
         _networkName = (result?['networkName'] ?? 'Network not identified').toString();
-        _message = (result?['message'] ??
+        _message = (result?['discoveryNote'] ??
             'Discovery is best-effort. Some devices may not appear.').toString();
         _status = devices.isEmpty
             ? 'No devices detected'
@@ -169,6 +169,9 @@ class _HotspotGuardianScreenState extends State<HotspotGuardianScreen> {
         onTap: () => setState(() {
           _mode = value;
           _devices = [];
+          _firstSeen.clear();
+          _lastSeen.clear();
+          _knownDevices.clear();
           _status = 'Ready to scan';
           _message = value == 'hotspot'
               ? 'Checks the phone hotspot where Android makes client details available.'
