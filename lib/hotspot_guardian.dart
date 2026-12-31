@@ -154,9 +154,19 @@ class _HotspotGuardianScreenState extends State<HotspotGuardianScreen> {
         ])),
         const SizedBox(width: 8),
         Column(children: [
-          const Icon(Icons.lock_outline_rounded, color: Colors.orangeAccent, size: 18),
-          const SizedBox(height: 3),
-          const Text('Unavailable', style: TextStyle(color: Colors.orangeAccent, fontSize: 9)),
+          OutlinedButton(
+            onPressed: null,
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size(62, 32),
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              side: const BorderSide(color: Color(0xFF536174)),
+              disabledForegroundColor: Colors.white38,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
+            ),
+            child: const Text('Block', style: TextStyle(fontSize: 10)),
+          ),
+          const Text('Router control needed', textAlign: TextAlign.center,
+            style: TextStyle(color: Colors.orangeAccent, fontSize: 8)),
         ]),
       ]),
     );
@@ -287,6 +297,18 @@ class _HotspotGuardianScreenState extends State<HotspotGuardianScreen> {
                 style: TextStyle(color: Color(0xFFFFD8A8), fontSize: 11, height: 1.4))),
             ]),
           ),
+        ])),
+        const SizedBox(height: 13),
+        _panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Row(children: [
+            Icon(Icons.shield_outlined, color: Color(0xFFBBA7FF), size: 19),
+            SizedBox(width: 8),
+            Text('Blocked devices', style: TextStyle(
+              color: Colors.white, fontSize: 15, fontWeight: FontWeight.bold)),
+          ]),
+          const SizedBox(height: 8),
+          const Text('No devices have been blocked by DataWatchNG. A device will appear here only after a supported router or phone manufacturer confirms the block.',
+            style: TextStyle(color: Colors.white54, fontSize: 11, height: 1.4)),
         ])),
         const SizedBox(height: 13),
         _panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
