@@ -38,10 +38,6 @@ class DataWatchService : Service() {
         override fun run() {
             sampleTraffic()
             val now = System.currentTimeMillis()
-            if (!scanInProgress && now - lastDeviceScanAt >= DEVICE_SCAN_INTERVAL_MS) {
-                lastDeviceScanAt = now
-                scanNetworkDevices()
-            }
             handler.postDelayed(this, INTERVAL_MS)
         }
     }
@@ -52,8 +48,6 @@ class DataWatchService : Service() {
         startForeground(NOTIFICATION_ID, buildNotification())
         startMonitoringSession()
         sampleTraffic()
-        scanNetworkDevices()
-        lastDeviceScanAt = System.currentTimeMillis()
         handler.postDelayed(sampler, INTERVAL_MS)
     }
 
