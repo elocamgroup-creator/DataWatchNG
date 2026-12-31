@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'monetization.dart';
+import 'hotspot_guardian.dart';
 import 'package:material_ui/material_ui.dart';
 import 'brand_splash_screen.dart';
 import 'package:flutter/services.dart';
@@ -1066,7 +1067,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       'Network Guardian',
       'Reports',
       'Calculator',
-      'Settings'
+      'Settings',
+      'Hotspot & Wi-Fi'
     ];
 
     return Scaffold(
@@ -1156,7 +1158,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     if (_tab == 5) return _guardian();
     if (_tab == 6) return _reports();
     if (_tab == 7) return _calculator();
-    return _settings();
+    if (_tab == 8) return _settings();
+    return const HotspotGuardianScreen();
   }
 
   Widget _card(Widget child) => Container(
