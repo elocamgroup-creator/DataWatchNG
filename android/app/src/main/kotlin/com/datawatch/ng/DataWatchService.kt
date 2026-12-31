@@ -14,30 +14,20 @@ import android.os.IBinder
 import android.os.Looper
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
-import java.io.BufferedReader
-import java.io.File
-import java.io.FileReader
 
 class DataWatchService : Service() {
 
     companion object {
         private const val CHANNEL_ID = "datawatch_monitoring"
-        private const val ALERT_CHANNEL_ID = "datawatch_connection_alerts"
         private const val NOTIFICATION_ID = 1001
         private const val PREFS = "datawatch_monitoring"
-        private const val GUARDIAN_PREFS = "guardian_settings"
         private const val INTERVAL_MS = 1000L
-        private const val DEVICE_SCAN_INTERVAL_MS = 30000L
     }
 
     private val handler = Handler(Looper.getMainLooper())
-    private var lastDeviceScanAt = 0L
-    private var scanInProgress = false
-
     private val sampler = object : Runnable {
         override fun run() {
             sampleTraffic()
-            val now = System.currentTimeMillis()
             handler.postDelayed(this, INTERVAL_MS)
         }
     }
@@ -86,82 +76,12 @@ class DataWatchService : Service() {
             .apply()
     }
 
-    // Best-effort only: Android's ARP cache is not a complete tether-client API.
-    // This scan runs inside the existing foreground monitoring service, not the UI.
-    private fun scanNetworkDevices() {
-        if (scanInProgress) return
-        scanInProgress = true
-        Thread {
-            val current = readArpDevices()
-            if (current.isNotEmpty()) {
-                val prefs = getSharedPreferences(GUARDIAN_PREFS, MODE_PRIVATE)
-                val previous = prefs.getStringSet("guardian_present_devices", emptySet())?.toSet()
-                    ?: emptySet()
-                val newlySeen = current.filter { !previous.contains(it.first) }
-                prefs.edit()
-                    .putStringSet("guardian_present_devices", current.map { it.first }.toSet())
-                    .apply()
-                newlySeen.forEach { device ->
-                    postConnectionAlert(device.second, device.first)
-                }
-            }
-            handler.post { scanInProgress = false }
-        }.start()
-    }
-
-    private fun readArpDevices(): List<Pair<String, String>> {
-        val found = linkedMapOf<String, String>()
-        try {
-            BufferedReader(FileReader(File("/proc/net/arp"))).use { reader ->
-                reader.readLine()
-                reader.forEachLine { line ->
-                    val parts = line.trim().split(Regex("\\s+"))
-                    if (parts.size >= 4) {
-                        val ip = parts[0]
-                        val mac = parts[3].lowercase()
-                        if (mac.matches(Regex("^(?:[0-9a-f]{2}:){5}[0-9a-f]{2}$")) &&
-                            mac != "00:00:00:00:00:00") {
-                            found[mac] = ip
-                        }
-                    }
-                }
-            }
-        } catch (_: Exception) {
-            // Some Android builds restrict or do not populate the ARP cache.
-        }
-        return found.entries.map { Pair(it.key, it.value) }
-    }
-
-    private fun postConnectionAlert(ip: String, mac: String) {
-        if (Build.VERSION.SDK_INT >= 33 &&
-            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
-                != PackageManager.PERMISSION_GRANTED) return
-
-        val manager = getSystemService(NotificationManager::class.java)
-        val notification = NotificationCompat.Builder(this, ALERT_CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.stat_notify_more)
-            .setContentTitle("New network device detected")
-            .setContentText("A device appeared on your network • $ip")
-            .setStyle(NotificationCompat.BigTextStyle().bigText(
-                "DataWatchNG detected a newly visible network device. IP: $ip. Device address: $mac. Discovery is best-effort; this does not mean the device has been blocked."
-            ))
-            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
-            .setAutoCancel(true)
-            .build()
-        manager.notify((mac.hashCode() and 0x7fffffff), notification)
-    }
-
     private fun createNotificationChannels() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val manager = getSystemService(NotificationManager::class.java)
             val monitoring = NotificationChannel(
                 CHANNEL_ID, "DataWatch Monitoring", NotificationManager.IMPORTANCE_LOW
             ).apply { description = "DataWatch background traffic monitoring status" }
-            val alerts = NotificationChannel(
-                ALERT_CHANNEL_ID, "Network connection alerts", NotificationManager.IMPORTANCE_DEFAULT
-            ).apply { description = "Alerts when DataWatch detects a newly visible network device" }
-            manager.createNotificationChannel(monitoring)
-            manager.createNotificationChannel(alerts)
         }
     }
 
