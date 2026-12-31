@@ -81,6 +81,16 @@ class MainActivity : FlutterActivity() {
                     }.start()
                 }
 
+                "requestNotificationPermission" -> {
+                    if (Build.VERSION.SDK_INT >= 33 &&
+                        checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                        requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1003)
+                        result.success(false)
+                    } else {
+                        result.success(true)
+                    }
+                }
+
                 "requestBalancePermission" -> {
                     if (checkSelfPermission(Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED) {
                         result.success(true)
