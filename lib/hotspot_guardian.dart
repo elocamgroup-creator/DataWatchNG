@@ -31,8 +31,8 @@ class _HotspotGuardianScreenState extends State<HotspotGuardianScreen> {
   @override
   void initState() {
     super.initState();
-    // Poll only while this screen is open; Android does not provide a
-    // universal background tether-client event stream to third-party apps.
+    // The foreground DataWatch monitoring service also scans in the background.
+    // This screen timer refreshes the visible device list while the page is open.
     _pollTimer = Timer.periodic(const Duration(seconds: 25), (_) {
       if (mounted && !_loading) _scan();
     });
@@ -337,7 +337,7 @@ class _HotspotGuardianScreenState extends State<HotspotGuardianScreen> {
           ]),
           const SizedBox(height: 8),
           if (_alerts.isEmpty)
-            const Text('New devices detected during automatic scans appear here while this screen is open. Background alerts depend on Android and network support.',
+            const Text('Newly visible devices are also sent as Android notifications while DataWatch background monitoring is active and notification permission is allowed.',
               style: TextStyle(color: Colors.white54, fontSize: 11, height: 1.4))
           else
             ..._alerts.map((alert) => Padding(
