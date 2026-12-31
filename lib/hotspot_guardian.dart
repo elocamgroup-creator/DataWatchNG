@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -25,6 +26,23 @@ class _HotspotGuardianScreenState extends State<HotspotGuardianScreen> {
   List<Map<String, dynamic>> _devices = [];
   final List<String> _alerts = [];
   final Set<String> _knownDevices = {};
+  Timer? _pollTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    // Poll only while this screen is open; Android does not provide a
+    // universal background tether-client event stream to third-party apps.
+    _pollTimer = Timer.periodic(const Duration(seconds: 25), (_) {
+      if (mounted && !_loading) _scan();
+    });
+  }
+
+  @override
+  void dispose() {
+    _pollTimer?.cancel();
+    super.dispose();
+  }
 
   Future<void> _scan() async {
     if (_loading) return;
@@ -319,7 +337,7 @@ class _HotspotGuardianScreenState extends State<HotspotGuardianScreen> {
           ]),
           const SizedBox(height: 8),
           if (_alerts.isEmpty)
-            const Text('New devices detected during scans will appear here. Background alerts depend on Android and network support.',
+            const Text('New devices detected during automatic scans appear here while this screen is open. Background alerts depend on Android and network support.',
               style: TextStyle(color: Colors.white54, fontSize: 11, height: 1.4))
           else
             ..._alerts.map((alert) => Padding(
