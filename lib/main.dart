@@ -2384,7 +2384,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         decoration: BoxDecoration(
           color: const Color(0xFF0B1625),
           borderRadius: BorderRadius.circular(13),
-          border: Border.all(color: accent.withOpacity(0.22)),
+          border: Border.all(color: accent.withValues(alpha: 0.22)),
         ),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
@@ -2461,7 +2461,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             colors: [Color(0xFF123B4A), Color(0xFF14263A), Color(0xFF0B1220)],
             begin: Alignment.topLeft, end: Alignment.bottomRight),
           borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: const Color(0xFF16C7B5).withOpacity(0.35)),
+          border: Border.all(color: const Color(0xFF16C7B5).withValues(alpha: 0.35)),
         ),
         child: Row(children: [
           const Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -2472,7 +2472,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             Text('Data, calls and app-by-app usage in one place.', style: TextStyle(color: Colors.white70, fontSize: 11)),
           ])),
           const SizedBox(width: 12),
-          Container(width: 48, height: 48, decoration: BoxDecoration(color: const Color(0xFF16C7B5).withOpacity(0.14), borderRadius: BorderRadius.circular(15)),
+          Container(width: 48, height: 48, decoration: BoxDecoration(color: const Color(0xFF16C7B5).withValues(alpha: 0.14), borderRadius: BorderRadius.circular(15)),
             child: const Icon(Icons.analytics_outlined, color: Color(0xFF16C7B5), size: 27)),
         ]),
       ),
@@ -2547,7 +2547,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   Row(children: [
                     Container(
                       width: 27, height: 27, alignment: Alignment.center,
-                      decoration: BoxDecoration(color: const Color(0xFF16C7B5).withOpacity(0.14), borderRadius: BorderRadius.circular(8)),
+                      decoration: BoxDecoration(color: const Color(0xFF16C7B5).withValues(alpha: 0.14), borderRadius: BorderRadius.circular(8)),
                       child: Text('${i + 1}', style: const TextStyle(color: Color(0xFF16C7B5), fontWeight: FontWeight.bold, fontSize: 12)),
                     ),
                     const SizedBox(width: 9),
