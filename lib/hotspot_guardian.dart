@@ -93,12 +93,10 @@ class _HotspotGuardianScreenState extends State<HotspotGuardianScreen> {
           : <Map<String, dynamic>>[];
       final prefs = await SharedPreferences.getInstance();
       final now = DateTime.now();
-      final activeKeys = <String>{};
       for (final device in devices) {
         final id = (device['mac'] ?? device['ip'] ?? '').toString();
         if (id.isEmpty) continue;
         final key = 'guardian_seen_${_mode}_$id';
-        activeKeys.add(key);
         final saved = prefs.getInt(key);
         final first = saved == null
             ? now
@@ -224,7 +222,7 @@ class _HotspotGuardianScreenState extends State<HotspotGuardianScreen> {
             style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
           const SizedBox(height: 3),
           Text(ip, style: const TextStyle(color: Colors.white70, fontSize: 11)),
-          Text(mac, style: const TextStyle(color: Colors.white38, fontSize: 10)),\n          const SizedBox(height: 4),\n          Row(children: [\n            const Icon(Icons.timer_outlined, color: Color(0xFF70DCCB), size: 12),\n            const SizedBox(width: 4),\n            Text('Connected/observed for $duration', style: const TextStyle(color: Color(0xFF70DCCB), fontSize: 10)),\n          ]),
+          Text(mac, style: const TextStyle(color: Colors.white38, fontSize: 10)),\n          const SizedBox(height: 4),\n          Row(children: [\n            const Icon(Icons.timer_outlined, color: Color(0xFF70DCCB), size: 12),\n            const SizedBox(width: 4),\n            Text('Seen for $duration', style: const TextStyle(color: Color(0xFF70DCCB), fontSize: 10)),\n          ]),
         ])),
         const SizedBox(width: 8),
         OutlinedButton.icon(
