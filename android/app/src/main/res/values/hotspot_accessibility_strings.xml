@@ -1,0 +1,3 @@
+<resources>
+    <string name="hotspot_accessibility_description">Reads visible text only on the phone hotspot Connected devices screen while that Settings page is open. It does not control devices or inspect other apps.</string>
+</resources>
