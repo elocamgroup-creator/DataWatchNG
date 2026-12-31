@@ -87,18 +87,30 @@ class MainActivity : FlutterActivity() {
                 }
 
                 "getLocalNetworkDevices" -> {
-                    // ARP cache inspection is best-effort only. It does not expose
-                    // a complete tether-client list and cannot enforce router blocks.
-                    Thread {
-                        val devices = getLocalNetworkDevices()
-                        runOnUiThread {
-                            result.success(mapOf(
-                                "devices" to devices,
-                                "networkName" to getActiveNetworkLabel(),
-                                "discoveryNote" to "Discovery currently uses Android's visible neighbour cache and may miss hotspot clients on some brands. Use the native access-controls button for supported phone settings; router blocking is performed in the router admin interface."
-                            ))
-                        }
-                    }.start()
+                    val mode = call.argument<String>("mode") ?: "hotspot"
+                    // Android 10 does not expose the tethered Soft AP client list
+                    // to ordinary third-party apps. Never present the LAN ARP cache
+                    // as a verified list of phone-hotspot clients.
+                    if (mode == "hotspot") {
+                        result.success(mapOf(
+                            "devices" to emptyList<Map<String, String>>(),
+                            "networkName" to "Phone hotspot",
+                            "discoveryAvailable" to false,
+                            "discoveryNote" to "Android does not grant ordinary apps access to this phone's hotspot Connected devices list. Open your phone's hotspot settings to view the real connected clients. DataWatchNG will not report an empty scan as proof that nobody is connected."
+                        ))
+                    } else {
+                        Thread {
+                            val devices = getLocalNetworkDevices()
+                            runOnUiThread {
+                                result.success(mapOf(
+                                    "devices" to devices,
+                                    "networkName" to getActiveNetworkLabel(),
+                                    "discoveryAvailable" to true,
+                                    "discoveryNote" to "Router discovery is best-effort using Android's visible neighbour cache. Some connected devices may not appear. Blocking must be completed in the router's own admin interface."
+                                ))
+                            }
+                        }.start()
+                    }
                 }
 
                 "requestNotificationPermission" -> {
