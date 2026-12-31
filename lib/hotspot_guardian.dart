@@ -24,6 +24,7 @@ class _HotspotGuardianScreenState extends State<HotspotGuardianScreen> {
   String _status = 'Not scanned yet';
   String _networkName = 'Network not identified';
   String _message = 'Scan to check whether connected devices are visible.';
+  bool _directHotspotDiscoveryAvailable = false;
   List<Map<String, dynamic>> _devices = [];
   final List<String> _alerts = [];
   final Set<String> _knownDevices = {};
@@ -85,6 +86,7 @@ class _HotspotGuardianScreenState extends State<HotspotGuardianScreen> {
     try {
       final result = await _channel.invokeMapMethod<String, dynamic>(
         'getLocalNetworkDevices',
+        <String, dynamic>{'mode': _mode},
       );
       if (!mounted) return;
       final raw = result?['devices'];
@@ -124,11 +126,14 @@ class _HotspotGuardianScreenState extends State<HotspotGuardianScreen> {
       setState(() {
         _devices = devices;
         _networkName = (result?['networkName'] ?? 'Network not identified').toString();
+        _directHotspotDiscoveryAvailable = result?['discoveryAvailable'] == true;
         _message = (result?['discoveryNote'] ??
             'Discovery is best-effort. Some devices may not appear.').toString();
-        _status = devices.isEmpty
-            ? 'No devices detected'
-            : '${devices.length} device${devices.length == 1 ? '' : 's'} detected';
+        _status = _mode == 'hotspot' && !_directHotspotDiscoveryAvailable
+            ? 'Phone settings required'
+            : devices.isEmpty
+                ? 'No devices visible in scan'
+                : '${devices.length} device${devices.length == 1 ? '' : 's'} visible';
         if (_alerts.length > 8) _alerts.removeRange(8, _alerts.length);
       });
     } on PlatformException catch (e) {
@@ -174,7 +179,7 @@ class _HotspotGuardianScreenState extends State<HotspotGuardianScreen> {
           _knownDevices.clear();
           _status = 'Ready to scan';
           _message = value == 'hotspot'
-              ? 'Checks the phone hotspot where Android makes client details available.'
+              ? 'Android may hide the phone hotspot client list from third-party apps.'
               : 'Checks devices visible on the connected Wi-Fi network.';
         }),
         child: AnimatedContainer(
@@ -252,7 +257,7 @@ class _HotspotGuardianScreenState extends State<HotspotGuardianScreen> {
         OutlinedButton.icon(
           onPressed: _openAccessControls,
           icon: const Icon(Icons.admin_panel_settings_outlined, size: 14),
-          label: const Text('Block / Unblock', style: TextStyle(fontSize: 9)),
+          label: const Text('Open controls', style: TextStyle(fontSize: 9)),
           style: OutlinedButton.styleFrom(
             minimumSize: const Size(112, 34),
             padding: const EdgeInsets.symmetric(horizontal: 7),
@@ -365,14 +370,26 @@ class _HotspotGuardianScreenState extends State<HotspotGuardianScreen> {
               child: Column(children: [
                 const Icon(Icons.wifi_find_rounded, color: Colors.white38, size: 34),
                 const SizedBox(height: 8),
-                Text(_loading ? 'Checking the network…' : 'No visible devices yet',
+                Text(_loading
+                    ? 'Checking the network…'
+                    : (isHotspot && !_directHotspotDiscoveryAvailable
+                        ? 'View clients in phone settings'
+                        : 'No devices visible in this scan'),
                   style: const TextStyle(color: Colors.white70, fontWeight: FontWeight.bold)),
                 const SizedBox(height: 4),
                 Text(isHotspot
-                    ? 'Turn on your phone hotspot and connect a device, then scan again.'
-                    : 'Connect to your Wi-Fi network and scan again.',
+                    ? 'On this Android version, DataWatchNG cannot read Samsung’s Connected devices list directly. Use the button below to open hotspot controls.'
+                    : 'This scan only finds devices Android exposes on the current Wi-Fi network; it may not show every connected client.',
                   textAlign: TextAlign.center,
                   style: const TextStyle(color: Colors.white38, fontSize: 11)),
+                if (isHotspot) ...[
+                  const SizedBox(height: 12),
+                  OutlinedButton.icon(
+                    onPressed: _openAccessControls,
+                    icon: const Icon(Icons.settings_outlined),
+                    label: const Text('Open phone hotspot settings'),
+                  ),
+                ],
               ]),
             )
           else
@@ -386,7 +403,7 @@ class _HotspotGuardianScreenState extends State<HotspotGuardianScreen> {
               Icon(Icons.lock_clock_outlined, color: Colors.orangeAccent, size: 18),
               SizedBox(width: 8),
               Expanded(child: Text(
-                'Use Block / Unblock beside a device to open the phone or Wi-Fi controls. On Samsung phones, look for More options → Allowed devices and enable Allowed devices only. Other brands show their own supported hotspot controls. Router client blocking must be completed in the router admin page; this app will not claim a block unless the network confirms it.',
+                'The control beside a device opens your phone or router settings; it does not block that device directly. On supported Samsung models, look for More options → Allowed devices and enable Allowed devices only. Router client blocking must be completed in the router admin page. DataWatchNG will not claim a block unless the network confirms it.',
                 style: TextStyle(color: Color(0xFFFFD8A8), fontSize: 11, height: 1.4))),
             ]),
           ),
