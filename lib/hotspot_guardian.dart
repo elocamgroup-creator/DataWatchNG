@@ -25,6 +25,9 @@ class _HotspotGuardianScreenState extends State<HotspotGuardianScreen> {
   String _networkName = 'Network not identified';
   String _message = 'Scan to check whether connected devices are visible.';
   bool _directHotspotDiscoveryAvailable = false;
+  bool _hotspotAssistantEnabled = false;
+  List<String> _settingsEntries = []; 
+  int _settingsCapturedAt = 0;
   List<Map<String, dynamic>> _devices = [];
   final List<String> _alerts = [];
   final Set<String> _knownDevices = {};
@@ -90,6 +93,19 @@ class _HotspotGuardianScreenState extends State<HotspotGuardianScreen> {
       );
       if (!mounted) return;
       final raw = result?['devices'];
+      if (_mode == 'hotspot') {
+        try {
+          _hotspotAssistantEnabled = await _channel.invokeMethod<bool>('isHotspotAccessibilityEnabled') ?? false;
+          final snapshot = await _channel.invokeMapMethod<String, dynamic>('getHotspotAccessibilitySnapshot');
+          _settingsEntries = (snapshot?['entries'] as List?)
+              ?.map((value) => value.toString()).toList() ?? [];
+          _settingsCapturedAt = (snapshot?['capturedAt'] as num?)?.toInt() ?? 0;
+        } catch (_) {
+          _hotspotAssistantEnabled = false;
+          _settingsEntries = [];
+          _settingsCapturedAt = 0;
+        }
+      }
       final devices = raw is List
           ? raw.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList()
           : <Map<String, dynamic>>[];
@@ -389,6 +405,40 @@ class _HotspotGuardianScreenState extends State<HotspotGuardianScreen> {
                     icon: const Icon(Icons.settings_outlined),
                     label: const Text('Open phone hotspot settings'),
                   ),
+                  const SizedBox(height: 8),
+                  OutlinedButton.icon(
+                    onPressed: () async {
+                      await _channel.invokeMethod('openHotspotAccessibilitySettings');
+                      if (!mounted) return;
+                      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                        content: Text('Enable “DataWatchNG Hotspot Screen Assistant”, then return here and scan again.'),
+                        duration: Duration(seconds: 6),
+                      ));
+                    },
+                    icon: const Icon(Icons.accessibility_new_rounded),
+                    label: Text(_hotspotAssistantEnabled
+                        ? 'Accessibility assistant enabled'
+                        : 'Enable Samsung screen assistant'),
+                  ),
+                  if (_settingsEntries.isNotEmpty) ...[
+                    const SizedBox(height: 14),
+                    const Align(alignment: Alignment.centerLeft,
+                      child: Text('Entries read from Samsung Settings',
+                        style: TextStyle(color: Color(0xFF70DCCB), fontWeight: FontWeight.bold, fontSize: 12))),
+                    const SizedBox(height: 6),
+                    ..._settingsEntries.map((entry) => Container(
+                      width: double.infinity,
+                      margin: const EdgeInsets.only(bottom: 5),
+                      padding: const EdgeInsets.all(9),
+                      decoration: BoxDecoration(color: const Color(0xFF172638),
+                        borderRadius: BorderRadius.circular(9)),
+                      child: Text(entry, style: const TextStyle(color: Colors.white70, fontSize: 11)),
+                    )),
+                    Text(_settingsCapturedAt > 0
+                        ? 'Screen read: ${DateTime.fromMillisecondsSinceEpoch(_settingsCapturedAt).toLocal()}'
+                        : 'No recent screen capture',
+                      style: const TextStyle(color: Colors.white38, fontSize: 9)),
+                  ],
                 ],
               ]),
             )
