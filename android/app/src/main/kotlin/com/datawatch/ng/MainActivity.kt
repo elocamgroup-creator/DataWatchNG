@@ -719,10 +719,23 @@ class MainActivity : FlutterActivity() {
                     !ip.matches(Regex("\\d{1,3}(\\.\\d{1,3}){3}"))) {
                     return@mapNotNull null
                 }
+                val resolvedName = try {
+                    val host = java.net.InetAddress.getByName(ip).canonicalHostName
+                    if (host.isNotBlank() && host != ip && !host.matches(Regex("\\d{1,3}(\\.\\d{1,3}){3}"))) {
+                        host.substringBefore('.').replace('-', ' ').replace('_', ' ')
+                            .split(' ').joinToString(" ") { part ->
+                                part.replaceFirstChar { ch -> ch.uppercase() }
+                            }
+                    } else {
+                        "Device name unavailable"
+                    }
+                } catch (_: Exception) {
+                    "Device name unavailable"
+                }
                 mapOf(
                     "ip" to ip,
                     "mac" to mac,
-                    "name" to "Network device",
+                    "name" to resolvedName,
                     "interface" to iface
                 )
             }.distinctBy { it["mac"] ?: it["ip"] ?: "" }
