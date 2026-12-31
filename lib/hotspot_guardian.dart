@@ -44,6 +44,29 @@ class _HotspotGuardianScreenState extends State<HotspotGuardianScreen> {
     super.dispose();
   }
 
+  Future<void> _openAccessControls() async {
+    try {
+      final opened = await _channel.invokeMethod<bool>(
+        'openGuardianAccessControls',
+        <String, dynamic>{'mode': _mode},
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(opened == true
+            ? (_mode == 'hotspot'
+                ? 'Phone hotspot settings opened. Use Allowed devices / Block list if your phone provides it.'
+                : 'Wi-Fi settings opened. Router device blocking must be done in the router admin page.')
+            : 'Access controls could not be opened on this device.'),
+        duration: const Duration(seconds: 5),
+      ));
+    } on PlatformException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(e.message ?? 'Could not open network access controls.'),
+      ));
+    }
+  }
+
   Future<void> _scan() async {
     if (_loading) return;
     setState(() {
@@ -170,21 +193,18 @@ class _HotspotGuardianScreenState extends State<HotspotGuardianScreen> {
           Text(mac, style: const TextStyle(color: Colors.white38, fontSize: 10)),
         ])),
         const SizedBox(width: 8),
-        Column(children: [
-          OutlinedButton(
-            onPressed: null,
-            style: OutlinedButton.styleFrom(
-              minimumSize: const Size(62, 32),
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              side: const BorderSide(color: Color(0xFF536174)),
-              disabledForegroundColor: Colors.white38,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
-            ),
-            child: const Text('Block', style: TextStyle(fontSize: 10)),
+        OutlinedButton.icon(
+          onPressed: _openAccessControls,
+          icon: const Icon(Icons.admin_panel_settings_outlined, size: 14),
+          label: const Text('Block / Unblock', style: TextStyle(fontSize: 9)),
+          style: OutlinedButton.styleFrom(
+            minimumSize: const Size(112, 34),
+            padding: const EdgeInsets.symmetric(horizontal: 7),
+            foregroundColor: const Color(0xFF8BE9DC),
+            side: const BorderSide(color: Color(0xFF2B9D91)),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
           ),
-          const Text('Router control needed', textAlign: TextAlign.center,
-            style: TextStyle(color: Colors.orangeAccent, fontSize: 8)),
-        ]),
+        ),
       ]),
     );
   }
@@ -310,7 +330,7 @@ class _HotspotGuardianScreenState extends State<HotspotGuardianScreen> {
               Icon(Icons.lock_clock_outlined, color: Colors.orangeAccent, size: 18),
               SizedBox(width: 8),
               Expanded(child: Text(
-                'Block / Unblock is not enabled for these devices yet. Android does not grant ordinary apps universal hotspot controls, and router blocking requires a supported router management interface. This screen will never mark a device as blocked unless the network confirms it.',
+                'Use Block / Unblock beside a device to open the phone or Wi-Fi controls. On Samsung phones, look for More options → Allowed devices and enable Allowed devices only. Other brands show their own supported hotspot controls. Router client blocking must be completed in the router admin page; this app will not claim a block unless the network confirms it.',
                 style: TextStyle(color: Color(0xFFFFD8A8), fontSize: 11, height: 1.4))),
             ]),
           ),
@@ -324,7 +344,7 @@ class _HotspotGuardianScreenState extends State<HotspotGuardianScreen> {
               color: Colors.white, fontSize: 15, fontWeight: FontWeight.bold)),
           ]),
           const SizedBox(height: 8),
-          const Text('No devices have been blocked by DataWatchNG. A device will appear here only after a supported router or phone manufacturer confirms the block.',
+          const Text('No confirmed blocks are recorded. Android does not expose a universal third-party API for hotspot client blocking, so use the native controls opened by each device action. Router blocks are managed by the router itself.',
             style: TextStyle(color: Colors.white54, fontSize: 11, height: 1.4)),
         ])),
         const SizedBox(height: 13),
