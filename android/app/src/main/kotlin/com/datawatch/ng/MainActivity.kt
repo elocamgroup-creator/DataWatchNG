@@ -66,79 +66,6 @@ class MainActivity : FlutterActivity() {
 
                 "getNetworkInfo" -> result.success(getNetworkInfo())
 
-                "openGuardianAccessControls" -> {
-                    try {
-                        val mode = call.argument<String>("mode") ?: "hotspot"
-                        val intent = if (mode == "hotspot") {
-                            Intent("android.settings.TETHER_SETTINGS")
-                        } else {
-                            Intent(Settings.ACTION_WIFI_SETTINGS)
-                        }
-                        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        try {
-                            startActivity(intent)
-                        } catch (_: Exception) {
-                            startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                        }
-                        result.success(true)
-                    } catch (e: Exception) {
-                        result.error("SETTINGS_UNAVAILABLE", e.message, null)
-                    }
-                }
-
-                "openHotspotAccessibilitySettings" -> {
-                    try {
-                        startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                        result.success(true)
-                    } catch (e: Exception) {
-                        result.error("ACCESSIBILITY_SETTINGS_UNAVAILABLE", e.message, null)
-                    }
-                }
-
-                "isHotspotAccessibilityEnabled" -> {
-                    val component = android.content.ComponentName(this, SamsungHotspotAccessibilityService::class.java)
-                    val enabled = Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
-                        ?.split(':')
-                        ?.any { it.equals(component.flattenToString(), ignoreCase = true) } == true
-                    result.success(enabled)
-                }
-
-                "getHotspotAccessibilitySnapshot" -> {
-                    val prefs = getSharedPreferences("datawatch_hotspot_accessibility", Context.MODE_PRIVATE)
-                    result.success(mapOf(
-                        "entries" to prefs.getStringSet("visible_entries", emptySet<String>())!!.toList(),
-                        "capturedAt" to prefs.getLong("captured_at", 0L),
-                        "screenMatched" to prefs.getBoolean("screen_matched", false)
-                    ))
-                }
-
-                "getLocalNetworkDevices" -> {
-                    val mode = call.argument<String>("mode") ?: "hotspot"
-                    // Android 10 does not expose the tethered Soft AP client list
-                    // to ordinary third-party apps. Never present the LAN ARP cache
-                    // as a verified list of phone-hotspot clients.
-                    if (mode == "hotspot") {
-                        result.success(mapOf(
-                            "devices" to emptyList<Map<String, String>>(),
-                            "networkName" to "Phone hotspot",
-                            "discoveryAvailable" to false,
-                            "discoveryNote" to "Android does not grant ordinary apps access to this phone's hotspot Connected devices list. Open your phone's hotspot settings to view the real connected clients. DataWatchNG will not report an empty scan as proof that nobody is connected."
-                        ))
-                    } else {
-                        Thread {
-                            val devices = getLocalNetworkDevices()
-                            runOnUiThread {
-                                result.success(mapOf(
-                                    "devices" to devices,
-                                    "networkName" to getActiveNetworkLabel(),
-                                    "discoveryAvailable" to true,
-                                    "discoveryNote" to "Router discovery is best-effort using Android's visible neighbour cache. Some connected devices may not appear. Blocking must be completed in the router's own admin interface."
-                                ))
-                            }
-                        }.start()
-                    }
-                }
-
                 "requestNotificationPermission" -> {
                     if (Build.VERSION.SDK_INT >= 33 &&
                         checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
@@ -739,59 +666,6 @@ class MainActivity : FlutterActivity() {
         } catch (_: Exception) {
             mapOf("available" to true, "usageAvailable" to false,
                 "reason" to "STATISTICS_UNAVAILABLE", "periodDays" to 0, "apps" to emptyList<Map<String, Any>>())
-        }
-    }
-
-    private fun getLocalNetworkDevices(): List<Map<String, String>> {
-        return try {
-            val arpFile = java.io.File("/proc/net/arp")
-            if (!arpFile.canRead()) return emptyList()
-            arpFile.readLines().drop(1).mapNotNull { line ->
-                val columns = line.trim().split(Regex("\\s+"))
-                if (columns.size < 6) return@mapNotNull null
-                val ip = columns[0]
-                val flags = columns[2]
-                val mac = columns[3].lowercase()
-                val iface = columns[5]
-                if (flags == "0x0" || mac == "00:00:00:00:00:00" ||
-                    !ip.matches(Regex("\\d{1,3}(\\.\\d{1,3}){3}"))) {
-                    return@mapNotNull null
-                }
-                val resolvedName = try {
-                    val host = java.net.InetAddress.getByName(ip).canonicalHostName
-                    if (host.isNotBlank() && host != ip && !host.matches(Regex("\\d{1,3}(\\.\\d{1,3}){3}"))) {
-                        host.substringBefore('.').replace('-', ' ').replace('_', ' ')
-                            .split(' ').joinToString(" ") { part ->
-                                part.replaceFirstChar { ch -> ch.uppercase() }
-                            }
-                    } else {
-                        "Device name unavailable"
-                    }
-                } catch (_: Exception) {
-                    "Device name unavailable"
-                }
-                mapOf(
-                    "ip" to ip,
-                    "mac" to mac,
-                    "name" to resolvedName,
-                    "interface" to iface
-                )
-            }.distinctBy { it["mac"] ?: it["ip"] ?: "" }
-        } catch (_: Exception) {
-            emptyList()
-        }
-    }
-
-    private fun getActiveNetworkLabel(): String {
-        return try {
-            val connectivity = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-            val network = connectivity.activeNetwork
-            val properties = if (network != null) connectivity.getLinkProperties(network) else null
-            val iface = properties?.interfaceName
-            if (!iface.isNullOrBlank()) "Active network interface: $iface"
-            else "Active network connected"
-        } catch (_: Exception) {
-            "Network name unavailable"
         }
     }
 
