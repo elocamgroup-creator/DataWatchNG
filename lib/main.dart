@@ -2175,7 +2175,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     return '${value.toStringAsFixed(0)} B';
   }
 
-  Future<void> _downloadAppUsageReportsPdf() async {
+  Future<void> _downloadCurrentAppUsagePdf() async {
     if (reportAppUsage.isEmpty && reportAppUsageError == null) await _loadReportAppUsage();
     final pdf = pw.Document();
     final apps = reportAppUsage.where((a) => ((a['totalBytes'] as num?)?.toInt() ?? 0) > 0);
@@ -2574,7 +2574,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
                 : const Icon(Icons.refresh),
           ),
-          TextButton.icon(onPressed: _downloadAppUsageReportsPdf,
+          TextButton.icon(onPressed: _downloadCurrentAppUsagePdf,
             icon: const Icon(Icons.picture_as_pdf_outlined), label: const Text('PDF')),
         ]),
         const Text('Mobile data received and sent by each installed app during this period.',
