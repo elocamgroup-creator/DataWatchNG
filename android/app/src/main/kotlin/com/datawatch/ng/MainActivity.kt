@@ -70,7 +70,7 @@ class MainActivity : FlutterActivity() {
                     try {
                         val mode = call.argument<String>("mode") ?: "hotspot"
                         val intent = if (mode == "hotspot") {
-                            Intent(Settings.ACTION_TETHER_SETTINGS)
+                            Intent("android.settings.TETHER_SETTINGS")
                         } else {
                             Intent(Settings.ACTION_WIFI_SETTINGS)
                         }
@@ -95,7 +95,7 @@ class MainActivity : FlutterActivity() {
                             result.success(mapOf(
                                 "devices" to devices,
                                 "networkName" to getActiveNetworkLabel(),
-                                "Discovery currently uses Android's visible neighbour cache and may miss hotspot clients on some brands. Use the native access-controls button for supported phone settings; router blocking is performed in the router admin interface."
+                                "discoveryNote" to "Discovery currently uses Android's visible neighbour cache and may miss hotspot clients on some brands. Use the native access-controls button for supported phone settings; router blocking is performed in the router admin interface."
                             ))
                         }
                     }.start()
