@@ -82,6 +82,7 @@ class DataWatchService : Service() {
             val monitoring = NotificationChannel(
                 CHANNEL_ID, "DataWatch Monitoring", NotificationManager.IMPORTANCE_LOW
             ).apply { description = "DataWatch background traffic monitoring status" }
+            manager.createNotificationChannel(monitoring)
         }
     }
 
