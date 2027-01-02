@@ -231,7 +231,11 @@ class MainActivity : FlutterActivity() {
                             "rxBytes" to prefs.getLong("background_rx_total", 0L),
                             "txBytes" to prefs.getLong("background_tx_total", 0L),
                             "lastSampleTime" to prefs.getLong("last_sample_time", 0L),
-                            "sessionStartElapsed" to prefs.getLong("session_start_time", 0L)
+                            "sessionStartElapsed" to prefs.getLong("session_start_time", 0L),
+                            "sessionDurationSeconds" to (
+                                (android.os.SystemClock.elapsedRealtime() -
+                                    prefs.getLong("session_start_time", 0L)) / 1000L
+                            ).coerceAtLeast(0L)
                         )
                     )
                 }
