@@ -639,17 +639,21 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
     // Traffic sampling is deliberately serial: a slow Android response must
     // never create a queue of overlapping platform-channel requests.
+    // All aggregate mobile-data figures use the foreground service's single
+    // persisted TrafficStats counter source. The UI never samples a second
+    // independent counter for totals or speed.
     _timer = Timer.periodic(const Duration(seconds: 2), (_) async {
       if (!monitoring || _trafficSampleInFlight) return;
       _trafficSampleInFlight = true;
       try {
         final sample = await platform.invokeMapMethod<dynamic, dynamic>(
-          'getTrafficSnapshot',
+          'getBackgroundUsage',
         );
         final rx = (sample?['rxBytes'] as num?)?.toInt();
         final tx = (sample?['txBytes'] as num?)?.toInt();
-        if (rx == null || tx == null || rx < 0 || tx < 0) {
-          if (mounted && trafficAvailable) {
+        final sampleTime = (sample?['lastSampleTime'] as num?)?.toInt() ?? 0;
+        if (rx == null || tx == null || rx < 0 || tx < 0 || sampleTime <= 0) {
+          if (mounted) {
             setState(() {
               trafficAvailable = false;
               downloadMBs = 0;
@@ -662,47 +666,37 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           return;
         }
 
-        final sampledAt = DateTime.now();
+        final sampledAt = DateTime.fromMillisecondsSinceEpoch(sampleTime);
         if (_lastRx != null && _lastTx != null && _lastTrafficSampleAt != null) {
           final intervalSeconds =
               sampledAt.difference(_lastTrafficSampleAt!).inMicroseconds / 1000000;
-          if (intervalSeconds <= 0 || !mounted) return;
-          final rxDiff = rx >= _lastRx! ? rx - _lastRx! : 0;
-          final txDiff = tx >= _lastTx! ? tx - _lastTx! : 0;
-          final rxMB = rxDiff / (1024 * 1024);
-          final txMB = txDiff / (1024 * 1024);
-          final nextDownload = rxMB / intervalSeconds;
-          final nextUpload = txMB / intervalSeconds;
-          elapsedSec += intervalSeconds.round();
-          if (mounted && (_tab == 0 || _tab == 1 || _tab == 3)) {
-            setState(() {
-              downloadMBs = nextDownload;
-              uploadMBs = nextUpload;
-              trafficAvailable = true;
-            });
-          } else {
-            downloadMBs = nextDownload;
-            uploadMBs = nextUpload;
-            trafficAvailable = true;
+          if (intervalSeconds > 0) {
+            final rxDiff = rx >= _lastRx! ? rx - _lastRx! : 0;
+            final txDiff = tx >= _lastTx! ? tx - _lastTx! : 0;
+            if (mounted) {
+              setState(() {
+                downloadMBs = (rxDiff / (1024 * 1024)) / intervalSeconds;
+                uploadMBs = (txDiff / (1024 * 1024)) / intervalSeconds;
+                totalMB = (rx + tx) / (1024 * 1024);
+                trafficAvailable = true;
+              });
+            }
           }
-        } else {
-          if (mounted && (_tab == 0 || _tab == 1 || _tab == 3)) {
-            setState(() {
-              downloadMBs = 0;
-              uploadMBs = 0;
-              trafficAvailable = true;
-            });
-          } else {
+        } else if (mounted) {
+          setState(() {
             downloadMBs = 0;
             uploadMBs = 0;
+            totalMB = (rx + tx) / (1024 * 1024);
             trafficAvailable = true;
-          }
+          });
         }
+
         _lastRx = rx;
         _lastTx = tx;
         _lastTrafficSampleAt = sampledAt;
+        backgroundUsage = Map<String, dynamic>.from(sample!);
       } catch (_) {
-        if (mounted && trafficAvailable) {
+        if (mounted) {
           setState(() {
             trafficAvailable = false;
             downloadMBs = 0;
@@ -2567,7 +2561,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           const Text('No non-zero app usage snapshots are available for this period. Open App Usage and refresh it while Usage Access is enabled.',
               style: TextStyle(color: Colors.white60, fontSize: 12))
         else ...[
-          for (var i = 0; i < rankedApps.length; i++)
+          for (var i = 0; i < rankedApps.length && i < 10; i++)
             Builder(builder: (context) {
               final app = rankedApps[i];
               final bytes = (app['totalBytes'] as int).toDouble();
@@ -2622,7 +2616,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         else if (reportAppUsage.isEmpty || reportAppUsage.every((a) => ((a['totalBytes'] as num?)?.toInt() ?? 0) == 0))
           const Text('No app data usage was reported for this period.', style: TextStyle(color: Colors.white60, fontSize: 12))
         else
-          ...reportAppUsage.where((a) => ((a['totalBytes'] as num?)?.toInt() ?? 0) > 0).take(20).map((app) {
+          ...reportAppUsage.where((a) => ((a['totalBytes'] as num?)?.toInt() ?? 0) > 0).take(10).map((app) {
             final rx = (app['rxBytes'] as num?)?.toDouble() ?? 0;
             final tx = (app['txBytes'] as num?)?.toDouble() ?? 0;
             final total = rx + tx;
