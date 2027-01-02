@@ -4,6 +4,8 @@ concurrency:
   group: android-build-${{ github.ref }}
   cancel-in-progress: true
 on:
+  push:
+    branches: [ main ]
   workflow_dispatch:
 jobs:
   build:
@@ -37,8 +39,12 @@ jobs:
             --dart-define=SPONSOR_FEED_URL="${SPONSOR_FEED_URL:-}" \
             --dart-define=REMOVE_ADS_PRODUCT_ID="${REMOVE_ADS_PRODUCT_ID:-}" \
             --dart-define=PURCHASE_VERIFY_URL="${PURCHASE_VERIFY_URL:-}"
+      - name: Set artifact name from app version
+        run: |
+          APP_VERSION=$(sed -n 's/^version: //p' pubspec.yaml | tr '+' '-')
+          echo "ARTIFACT_NAME=datawatchng-${APP_VERSION}" >> "$GITHUB_ENV"
       - uses: actions/upload-artifact@v4
         with:
-          name: datawatchng-1.1.15-19
+          name: ${{ env.ARTIFACT_NAME }}
           path: build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
