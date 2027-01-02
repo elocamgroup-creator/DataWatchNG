@@ -652,6 +652,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         final rx = (sample?['rxBytes'] as num?)?.toInt();
         final tx = (sample?['txBytes'] as num?)?.toInt();
         final sampleTime = (sample?['lastSampleTime'] as num?)?.toInt() ?? 0;
+        final sessionDuration = (sample?['sessionDurationSeconds'] as num?)?.toInt() ?? 0;
         if (rx == null || tx == null || rx < 0 || tx < 0 || sampleTime <= 0) {
           if (mounted) {
             setState(() {
@@ -678,6 +679,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 downloadMBs = (rxDiff / (1024 * 1024)) / intervalSeconds;
                 uploadMBs = (txDiff / (1024 * 1024)) / intervalSeconds;
                 totalMB = (rx + tx) / (1024 * 1024);
+                elapsedSec = sessionDuration;
                 trafficAvailable = true;
               });
             }
@@ -687,6 +689,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             downloadMBs = 0;
             uploadMBs = 0;
             totalMB = (rx + tx) / (1024 * 1024);
+            elapsedSec = sessionDuration;
             trafficAvailable = true;
           });
         }
