@@ -47,14 +47,20 @@ class DataWatchService : Service() {
         val rx = TrafficStats.getMobileRxBytes()
         val tx = TrafficStats.getMobileTxBytes()
         val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
-        prefs.edit()
-            .putLong("session_base_rx", if (rx >= 0) rx else 0L)
-            .putLong("session_base_tx", if (tx >= 0) tx else 0L)
-            .putLong("session_start_time", android.os.SystemClock.elapsedRealtime())
-            .putLong("background_rx_total", 0L)
-            .putLong("background_tx_total", 0L)
-            .putLong("last_sample_time", System.currentTimeMillis())
-            .apply()
+        // Preserve the existing monitoring baseline if Android recreates this
+        // service. Only an explicit in-app reset starts a new measurement session.
+        if (!prefs.contains("session_base_rx") ||
+            !prefs.contains("session_base_tx") ||
+            prefs.getLong("session_start_time", 0L) == 0L) {
+            prefs.edit()
+                .putLong("session_base_rx", if (rx >= 0) rx else 0L)
+                .putLong("session_base_tx", if (tx >= 0) tx else 0L)
+                .putLong("session_start_time", android.os.SystemClock.elapsedRealtime())
+                .putLong("background_rx_total", 0L)
+                .putLong("background_tx_total", 0L)
+                .putLong("last_sample_time", System.currentTimeMillis())
+                .apply()
+        }
     }
 
     private fun sampleTraffic() {
