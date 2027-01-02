@@ -673,7 +673,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           final txMB = txDiff / (1024 * 1024);
           final nextDownload = rxMB / intervalSeconds;
           final nextUpload = txMB / intervalSeconds;
-          totalMB += rxMB + txMB;
           elapsedSec += intervalSeconds.round();
           if (mounted && (_tab == 0 || _tab == 1 || _tab == 3)) {
             setState(() {
@@ -862,7 +861,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   String _formatCallDataRate(double mbPerSecond) =>
       '${(mbPerSecond * 1024).toStringAsFixed(1)} KB/s';
 
-  void _resetSession() {
+  Future<void> _resetSession() async {
     setState(() {
       totalMB = 0;
       elapsedSec = 0;
@@ -872,6 +871,16 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       _lastTx = null;
       _lastTrafficSampleAt = null;
     });
+    try {
+      final reset = await platform.invokeMethod<bool>('resetBackgroundMonitoringSession') ?? false;
+      if (reset) await _loadBackgroundUsage();
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not reset the monitoring counters.')),
+        );
+      }
+    }
   }
 
   double get costPerSec => currentSpeed * costPerMB;
@@ -1359,6 +1368,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       if (mounted) {
         setState(() {
           backgroundUsage = Map<String, dynamic>.from(result);
+          totalMB = (rx + tx) / (1024 * 1024);
         });
       }
     } catch (_) {
@@ -2528,10 +2538,29 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       _dataUsageReportList(),
       _card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
-          const Expanded(child: Text('App usage ranking', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17))),
+          const Expanded(child: Text('Call reports', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17))),
+          TextButton.icon(onPressed: _downloadCallReportsPdf, icon: const Icon(Icons.download), label: const Text('Download PDF')),
+        ]),
+        if (selectedCalls.isEmpty)
+          const Text('No calls recorded for this period.', style: TextStyle(color: Colors.grey)),
+        ...selectedCalls.take(150).map((r) {
+          final start = DateTime.tryParse(r['startAt']?.toString() ?? '');
+          final end = DateTime.tryParse(r['endAt']?.toString() ?? '');
+          final duration = r['durationSecs'] as num?;
+          final cost = r['costNGN'] as num?;
+          final type = r['callType']?.toString() ?? 'unknown';
+          return ListTile(contentPadding: EdgeInsets.zero,
+            title: Text('${type.toUpperCase()} • ${start == null ? 'Timestamp unavailable' : _stamp(start)}'),
+            subtitle: Text('Duration: ${duration == null ? 'Not confirmed' : _duration(duration.toInt())}\\nEnd: ${end == null ? 'Unavailable' : _stamp(end)}'),
+            trailing: Text(type != 'outgoing' ? 'Not charged' : cost == null ? 'Tariff N/A' : '₦${cost.toStringAsFixed(2)}'));
+        }),
+      ])),
+      _card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          const Expanded(child: Text('APP USAGE OVERVIEW', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, letterSpacing: 0.4))),
           TextButton.icon(onPressed: _downloadAppUsageReportsPdf, icon: const Icon(Icons.picture_as_pdf), label: const Text('PDF')),
         ]),
-        const Text('Highest mobile data consumption first • zero-usage apps excluded',
+        const Text('Top applications by recorded mobile data • ranked from highest to lowest',
             style: TextStyle(color: Colors.white60, fontSize: 11)),
         const SizedBox(height: 12),
         if (rankedApps.isEmpty)
@@ -2569,7 +2598,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       ])),
       _card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
-          const Expanded(child: Text('APP-BY-APP DATA USAGE', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16))),
+          const Expanded(child: Text('APP USAGE DETAILS', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, letterSpacing: 0.4))),
           IconButton(
             tooltip: 'Refresh app usage report',
             onPressed: reportAppUsageLoading ? null : _loadReportAppUsage,
@@ -2580,7 +2609,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           TextButton.icon(onPressed: _downloadCurrentAppUsagePdf,
             icon: const Icon(Icons.picture_as_pdf_outlined), label: const Text('PDF')),
         ]),
-        const Text('Mobile data received and sent by each installed app during this period.',
+        const Text('Per-app download and upload breakdown from Android NetworkStats. Availability depends on Android usage permissions and device support.',
           style: TextStyle(color: Colors.white60, fontSize: 11)),
         const SizedBox(height: 10),
         if (reportAppUsageLoading)
@@ -2620,25 +2649,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   style: const TextStyle(color: Colors.white54, fontSize: 10)),
               ]));
           }),
-      ])),
-      _card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          const Expanded(child: Text('Call reports', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17))),
-          TextButton.icon(onPressed: _downloadCallReportsPdf, icon: const Icon(Icons.download), label: const Text('Download PDF')),
-        ]),
-        if (selectedCalls.isEmpty)
-          const Text('No calls recorded for this period.', style: TextStyle(color: Colors.grey)),
-        ...selectedCalls.take(150).map((r) {
-          final start = DateTime.tryParse(r['startAt']?.toString() ?? '');
-          final end = DateTime.tryParse(r['endAt']?.toString() ?? '');
-          final duration = r['durationSecs'] as num?;
-          final cost = r['costNGN'] as num?;
-          final type = r['callType']?.toString() ?? 'unknown';
-          return ListTile(contentPadding: EdgeInsets.zero,
-            title: Text('${type.toUpperCase()} • ${start == null ? 'Timestamp unavailable' : _stamp(start)}'),
-            subtitle: Text('Duration: ${duration == null ? 'Not confirmed' : _duration(duration.toInt())}\\nEnd: ${end == null ? 'Unavailable' : _stamp(end)}'),
-            trailing: Text(type != 'outgoing' ? 'Not charged' : cost == null ? 'Tariff N/A' : '₦${cost.toStringAsFixed(2)}'));
-        }),
       ])),
       const Padding(
         padding: EdgeInsets.fromLTRB(18, 4, 18, 14),
